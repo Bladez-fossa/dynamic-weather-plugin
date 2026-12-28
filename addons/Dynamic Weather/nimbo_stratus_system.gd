@@ -75,7 +75,7 @@ func _generate_shells() -> void:
 		mesh_instance.name = "NimboShell_%d" % i
 
 		var mat = ShaderMaterial.new()
-		mat.shader = preload("res://Dynamic Weather/Shaders/nimboStratus_shell.gdshader")
+		mat.shader = preload("Shaders/nimboStratus_shell.gdshader")
 		mat.set_shader_parameter("layer_index", float(i))
 		mesh_instance.set_surface_override_material(0, mat)
 
@@ -130,7 +130,7 @@ func _process(delta: float) -> void:
 
 func _update_shell_materials(sun_dir: Vector3) -> void:
 	for shell in _shells:
-		if not shell.visible:
+		if not shell.is_visible_in_tree():
 			continue   # skip invisible shells entirely — no point pushing uniforms
 
 		var mat := shell.get_active_material(0) as ShaderMaterial

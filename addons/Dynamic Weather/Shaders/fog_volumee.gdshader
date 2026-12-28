@@ -20,6 +20,13 @@ void fragment() {
     float near_fade = smoothstep(0.0, 20.0, scene_dist);
     fog_amount *= near_fade;
 
+    // The sky is thick with fog at the horizon and slowly clears overhead, so the
+    // storm clouds stay visible. The fade has no edge: an edge would show up as a
+    // curved band, because a wide camera bends level lines upwards at the sides.
+    vec3 look = normalize(world_pos.xyz - CAMERA_POSITION_WORLD);
+    float is_sky = step(3000.0, scene_dist);
+    fog_amount *= mix(1.0, 0.10 + 0.90 * exp(-max(look.y, 0.0) * 4.5), is_sky);
+
     ALBEDO = fog_color.rgb;
     ALPHA = clamp(fog_amount * fog_color.a, 0.0, 0.85);
 }

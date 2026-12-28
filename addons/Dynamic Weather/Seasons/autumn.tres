@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="WeatherSeason" format=3 uid="uid://ceivycnoh2nbl"]
+
+[ext_resource type="Script" uid="uid://bdtbc2cvty4l8" path="res://Dynamic Weather/weather_season.gd" id="1_season"]
+
+[resource]
+script = ExtResource("1_season")
+season_name = "Autumn"
+daylight_hours = 11.0
+night_temperature = 5.0
+day_temperature = 13.0
+temperature_variation = 3.0
+clear_sky_chance = 0.12
+max_precipitation = 0.8
+weather_speed = 1.0

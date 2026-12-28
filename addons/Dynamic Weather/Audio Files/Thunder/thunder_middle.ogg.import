@@ -1,0 +1,19 @@
+[remap]
+
+importer="oggvorbisstr"
+type="AudioStreamOggVorbis"
+uid="uid://cijt7bw007faa"
+path="res://.godot/imported/thunder_middle.ogg-234e9e939bd4fb3626dc1e6fe2db9ef0.oggvorbisstr"
+
+[deps]
+
+source_file="res://Dynamic Weather/Audio Files/Thunder/thunder_middle.ogg"
+dest_files=["res://.godot/imported/thunder_middle.ogg-234e9e939bd4fb3626dc1e6fe2db9ef0.oggvorbisstr"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

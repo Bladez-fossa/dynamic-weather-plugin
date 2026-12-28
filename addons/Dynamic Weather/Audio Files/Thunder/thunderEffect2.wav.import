@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://cl7wct1lcgwsa"
+path="res://.godot/imported/thunderEffect2.wav-2b2bfb242987de50a4c9bf3eeddd5661.sample"
+
+[deps]
+
+source_file="res://Dynamic Weather/Audio Files/Thunder/thunderEffect2.wav"
+dest_files=["res://.godot/imported/thunderEffect2.wav-2b2bfb242987de50a4c9bf3eeddd5661.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

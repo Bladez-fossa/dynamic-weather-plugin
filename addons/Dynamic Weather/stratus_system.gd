@@ -72,7 +72,7 @@ func _generate_shells() -> void:
 		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 		var mat = ShaderMaterial.new()
-		mat.shader = preload("res://Dynamic Weather/Shaders/stratus_shader.gdshader")
+		mat.shader = preload("Shaders/stratus_shader.gdshader")
 		mat.set_shader_parameter("shell_layer", float(i))
 		mesh_instance.set_surface_override_material(0, mat)
 
