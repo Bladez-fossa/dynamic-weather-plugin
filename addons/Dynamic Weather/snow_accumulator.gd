@@ -68,6 +68,7 @@ var _manual_intensity : float = -1.0
 var _snow : Node
 var _weather : Node
 var _sun : Node
+var _clouds : Node
 
 var _heights := PackedFloat32Array()
 var _queue : Array[Vector2i] = []
@@ -82,6 +83,7 @@ func _ready() -> void:
 	_snow = get_node_or_null("../Snow")
 	_weather = get_parent()
 	_sun = get_node_or_null("../Sun")
+	_clouds = get_node_or_null("../CloudOchestrator")
 	accumulation = start_amount
 
 	_material = ShaderMaterial.new()
@@ -141,6 +143,9 @@ func _process(delta: float) -> void:
 	var change : float = snowfall / seconds_to_cover
 	# Snow only melts above freezing. Rain washes it away.
 	change -= clampf(temperature / 5.0, 0.0, 4.0) * (1.0 + rain * 2.0) / seconds_to_melt
+	# In very short seasons everything happens faster, see the SeasonManager
+	if _clouds and "calendar_speed" in _clouds:
+		change *= _clouds.calendar_speed
 	accumulation = clampf(accumulation + change * delta, 0.0, 1.0)
 	_refresh()
 

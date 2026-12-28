@@ -40,6 +40,10 @@ var year : int = 0
 ## Temperature right now in °C: season, time of day and clouds together.
 var temperature : float = 15.0
 
+# A season shorter than this many seconds gets faster weather, or a short winter
+# could be over before it had a chance to snow
+const SHORTEST_SEASON := 600.0
+
 var _sun : Node
 var _weather : Node
 var _clouds : Node
@@ -151,6 +155,10 @@ func _apply(right_now: bool) -> void:
 			_sun.set_path(latitude, today.daylight_hours)
 		else:
 			_sun.set_path(0.0, 12.0)
+	if today and "calendar_speed" in _clouds and _sun and "day_length" in _sun:
+		_clouds.calendar_speed = clampf(SHORTEST_SEASON / maxf(days_per_season * _sun.day_length, 1.0), 1.0, 30.0)
+	elif "calendar_speed" in _clouds:
+		_clouds.calendar_speed = 1.0
 	_clouds.set_season(today, temperature, right_now)
 
 

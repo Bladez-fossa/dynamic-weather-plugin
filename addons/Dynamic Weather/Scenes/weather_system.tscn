@@ -51,6 +51,7 @@ shader = ExtResource("4_nl4eu")
 shader_parameter/volumetric_clouds_enabled = true
 shader_parameter/cumulus_weight = 0.0
 shader_parameter/stratus_weight = 0.0
+shader_parameter/stratocumulus_weight = 0.0
 shader_parameter/nimbo_weight = 0.0
 shader_parameter/cloud_base_height = 900.0
 shader_parameter/cloud_thickness = 1900.0
@@ -60,21 +61,33 @@ shader_parameter/cloud_shape_size = 2400.0
 shader_parameter/cloud_detail_strength = 0.45
 shader_parameter/cloud_steps = 32
 shader_parameter/cloud_light_steps = 3
+shader_parameter/cloud_fine_detail = false
 shader_parameter/clouds_in_reflections = false
 shader_parameter/cloud_max_distance = 28000.0
 shader_parameter/cloud_wind_offset = Vector2(0, 0)
+shader_parameter/cloud_wind_direction = Vector2(0.7071, 0.7071)
 shader_parameter/cloud_sun_brightness = 1.1
 shader_parameter/cloud_sky_brightness = 1.0
 shader_parameter/cloud_moon_brightness = 0.03
 shader_parameter/cloud_shadow_strength = 0.8
 shader_parameter/moon_brightness = 1.0
 shader_parameter/lightning_flash = 0.0
+shader_parameter/lightning_dir = Vector3(0, 1, 0)
+shader_parameter/storm_cloud_strength = 0.0
+shader_parameter/storm_cloud_position = Vector2(0, 0)
+shader_parameter/storm_cloud_wind = Vector2(1, 0)
+shader_parameter/storm_cloud_seed = Vector2(0, 0)
+shader_parameter/storm_cloud_rise = 0.0
+shader_parameter/storm_cloud_flash = 0.0
+shader_parameter/storm_cloud_height = 9500.0
+shader_parameter/storm_cloud_radius = 3800.0
 shader_parameter/cloud_shape_noise = ExtResource("7_uqavo")
 shader_parameter/cloud_detail_noise = ExtResource("6_5o85q")
 shader_parameter/cloud_coverage_noise = ExtResource("5_hb8ai")
 shader_parameter/sun_dir = Vector3(-0.19051623, 0.9546989, -0.22859022)
 shader_parameter/sun_dir_previous = Vector3(-0.19051623, 0.9546989, -0.22859022)
 shader_parameter/moon_dir = Vector3(0.80112505, 0.59474266, -0.06693076)
+shader_parameter/sky_time = 0.0
 shader_parameter/sun_zenith_gradient = ExtResource("8_v4bmk")
 shader_parameter/view_zenith_gradient = ExtResource("9_i5xcw")
 shader_parameter/sun_view_gradient = ExtResource("7_how03")
@@ -198,6 +211,7 @@ environment = SubResource("Environment_hu1ts")
 script = ExtResource("10_66gt7")
 weather_manager = NodePath("..")
 nimbostratus_system = NodePath("../NimboStratusSystem")
+storm_cloud_boil = null
 
 [node name="Floor" type="CSGBox3D" parent="." unique_id=1004478165]
 use_collision = true
@@ -262,6 +276,7 @@ night_fog_color = Color(0.03, 0.037, 0.055, 1)
 mesh = SubResource("SphereMesh_idll8")
 
 [node name="Snow" type="GPUParticles3D" parent="." unique_id=963123509]
+emitting = false
 process_material = SubResource("ParticleProcessMaterial_w28gr")
 draw_pass_1 = SubResource("QuadMesh_wxjxs")
 script = ExtResource("23_mnex5")
@@ -300,6 +315,7 @@ script = ExtResource("19_ed04k")
 
 [node name="SeasonManager" type="Node" parent="." unique_id=803415277]
 script = ExtResource("33_seasn")
+enabled = true
 seasons = Array[ExtResource("35_wseas")]([ExtResource("36_spring"), ExtResource("37_summer"), ExtResource("38_autumn"), ExtResource("39_winter")])
 
 [node name="SeasonTestPanel" type="CanvasLayer" parent="." unique_id=1290677341]

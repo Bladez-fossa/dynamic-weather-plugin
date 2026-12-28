@@ -7,7 +7,7 @@ rain, snow, thunder, lightning, and fog to your 3D Godot projects.
 
 ## Features
 
-- **4 procedurally generated cloud layers** – nimbostratus, stratus, cumulus, altocumulus
+- **7 procedurally generated cloud types** – cumulonimbus, nimbostratus, stratus, stratocumulus, cumulus, altocumulus and cirrus
 - **Rain & snow particle systems** – fully automatic, follow the player, intensity blends smoothly
 - **Thunder & lightning** – audio and visual flashes triggered during heavy storms
 - **Dynamic fog overlay** – reduces visibility during heavy precipitation
@@ -38,6 +38,8 @@ rain, snow, thunder, lightning, and fog to your 3D Godot projects.
 | Cloud | Description |
 |-------|-------------|
 | **Nimbostratus** | Thick, dark storm clouds that dim the environment and bring heavy rain. |
+| **Cumulonimbus** | A 10 km tall storm cloud that rolls in over the horizon (see Storm clouds). |
+| **Stratocumulus** | A low blanket of lumpy grey rolls with bright gaps. Most common in autumn and winter: `Stratocumulus Chance`. |
 | **Stratus** | Flat, grey overcast sheets with soft edges and drifting holes. |
 | **Cumulus** | Puffy, billowy clouds that float at medium altitude. |
 | **Altocumulus** | Smaller, grouped popcorn‑like clouds with wind‑driven movement. |
@@ -83,6 +85,13 @@ Seasons are off by default. Turn on `Enabled` on the **SeasonManager** node to u
 - From code: `set_season_by_name("Winter")`, `set_time_of_day(0.5)`, and the signals `SeasonChanged(season, season_name)` and `DayPassed(day)`.
 
 **Testing:** press **F1** while the game runs to pick a season, day, time, weather, cloud types and cloud quality. The panel is not included in release exports. Delete the **SeasonTestPanel** node if you don't need it.
+
+## Storm clouds
+
+Some storms come with a cumulonimbus, a cloud 10 km tall. You see it on the horizon first, with lightning inside, then it rolls in, brings the storm and drifts away. Needs the volumetric clouds (Forward+).
+
+- On **CloudOrchestrator**: `Storm Clouds` turns them on or off, `Storm Cloud Chance` sets how many storms have one, and `Storm Warning` how early you see it.
+- From code: `approach_storm(25.0)` lets a storm roll in and break loose after 25 seconds. `hold_weather(-1.0)` gives the weather back.
 
 ## Lightning
 

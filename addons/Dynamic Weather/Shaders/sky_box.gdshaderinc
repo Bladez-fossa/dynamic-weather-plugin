@@ -27,6 +27,9 @@ group_uniforms Directions;
 uniform vec3 sun_dir; // towards the sun (from sky controller)
 uniform vec3 sun_dir_previous; // where the sun was last frame
 uniform vec3 moon_dir; // towards the moon (from sky controller)
+// Seconds the game has run, for drifting cirrus and turning stars. Don't use TIME in
+// here: Godot would then redraw the sky in the editor without end, behind your game.
+uniform float sky_time = 0.0;
 
 // Sky gradients
 group_uniforms SkyGradients;
@@ -139,7 +142,7 @@ float get_cirrus(vec3 view_dir, vec3 camera) {
 	vec2 uv = (camera.xz + view_dir.xz * t) / 30000.0;
 
 	// Two layers at different angles and speeds, so the pattern keeps changing
-	vec2 wind = vec2(TIME * 0.0009, TIME * 0.0004);
+	vec2 wind = vec2(sky_time * 0.0009, sky_time * 0.0004);
 	vec2 turned = vec2(uv.x * 0.83 - uv.y * 0.56, uv.x * 0.56 + uv.y * 0.83);
 	float streaks = texture(cirrus_noise, uv + wind).r;
 	float veil = texture(cirrus_noise, turned * 0.43 + wind * 0.6 + 0.29).r;
@@ -178,7 +181,7 @@ CloudLight get_cloud_light() {
 	light.haze = (light.sky * 0.75 + light.color * 0.22) * mix(1.0, 0.30, nimbo_weight);
 	light.haze += vec3(0.75, 0.85, 1.0) * lightning_flash * 0.30;
 	// A closed layer of stratus is grey: the sheet spreads the sunlight out
-	light.color *= mix(1.0, 0.55, stratus_weight);
+	light.color *= mix(1.0, 0.55, stratus_weight) * mix(1.0, 0.80, stratocumulus_weight);
 	return light;
 }
 
@@ -222,10 +225,10 @@ void sky() {
 		if (AT_CUBEMAP_PASS && !clouds_in_reflections) {
 			// Godot redraws the sky 6 more times per frame for ambient light and
 			// reflections. An average cloud colour is enough for that, and far cheaper.
-			float cover = max(cloud_overcast(), cumulus_weight * 0.6 * smoothstep(-0.05, 0.10, EYEDIR.y));
+			float cover = max(cloud_overcast(), max(cumulus_weight * 0.6, stratocumulus_weight * 0.75) * smoothstep(-0.05, 0.10, EYEDIR.y));
 			clouds = volumetric_clouds_enabled ? vec4(cloud_light.haze, 1.0) * cover : vec4(0.0);
 		} else {
-			clouds = march_clouds(EYEDIR, POSITION, FRAGCOORD.xy, cloud_light, AT_CUBEMAP_PASS ? 10 : cloud_steps);
+			clouds = march_all_clouds(EYEDIR, POSITION, FRAGCOORD.xy, cloud_light, AT_CUBEMAP_PASS ? 10 : cloud_steps);
 		}
 		COLOR = clouds.rgb;
 		ALPHA = clouds.a;
@@ -241,7 +244,7 @@ void sky() {
 	vec3 star_output = vec3(0.0);
 	vec3 constellation_output = vec3(0.0);
 	if (stars_visible) {
-		vec3 star_uvw = get_star_uvm(view_dir, star_latitude, mod(TIME * star_speed, 1.0));
+		vec3 star_uvw = get_star_uvm(view_dir, star_latitude, mod(sky_time * star_speed, 1.0));
 		star_output = pow(textureLod(star_cubemap, star_uvw, 0.0).rgb, vec3(star_power));
 		constellation_output = textureLod(star_constellation_cubemap, star_uvw, 0.0).rgb;
 	}

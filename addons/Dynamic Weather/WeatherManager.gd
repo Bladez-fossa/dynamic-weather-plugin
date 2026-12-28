@@ -165,6 +165,7 @@ func _interpolate_state(t: float) -> void:
 	CurrentState.AltocumulusWeight = lerpf(_start_state.AltocumulusWeight, TargetState.AltocumulusWeight, t)
 	CurrentState.CumulusWeight = lerpf(_start_state.CumulusWeight, TargetState.CumulusWeight, t)
 	CurrentState.StratusWeight = lerpf(_start_state.StratusWeight, TargetState.StratusWeight, t)
+	CurrentState.StratocumulusWeight = lerpf(_start_state.StratocumulusWeight, TargetState.StratocumulusWeight, t)
 	CurrentState.NimboWeight = lerpf(_start_state.NimboWeight, TargetState.NimboWeight, t)
 
 	# Rain, drizzle and snow are not lerped here: _derive_rain_from_clouds()

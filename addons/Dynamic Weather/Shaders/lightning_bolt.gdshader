@@ -30,7 +30,7 @@ void vertex() {
 	NORMAL = vec3(0.0, 0.0, 1.0);
 	glow = mix(branch_glow, main_glow, COLOR.r) * UV2.y;
 	// Far bolts fade into the rain
-	glow *= exp(-length(point) / 7000.0);
+	glow *= exp(-length(point) / 11000.0);
 }
 
 void fragment() {

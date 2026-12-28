@@ -11,7 +11,7 @@ const SPEEDS := [1.0, 5.0, 20.0]
 const WEATHER := [["Auto", -1.0], ["Clear", 0.0], ["Fair", 0.3], ["Grey", 0.44], ["Wet", 0.58], ["Storm", 1.0]]
 # Name, the name CloudOrchestrator.hold_clouds uses, and how much of it to show
 const CLOUDS := [["Cirrus", "Cirrus", 0.9], ["Altocumulus", "Altocumulus", 0.6], ["Cumulus", "Cumulus", 0.7],
-		["Stratus", "Stratus", 0.75], ["Nimbostratus", "Nimbo", 0.9]]
+		["Stratocumulus", "Stratocumulus", 0.85], ["Stratus", "Stratus", 0.75], ["Nimbostratus", "Nimbo", 0.9], ["Cumulonimbus", "Cumulonimbus", 1.0]]
 
 var _seasons : Node
 var _clouds : Node
@@ -23,8 +23,12 @@ var _thunder : Node
 
 var _panel : PanelContainer
 var _status : Label
+var _speed_label : Label
+var _log_timer : float = 0.0
+var _frames : int = 0
 var _time_label : Label
 var _snow_label : Label
+var _season_toggle : CheckButton
 var _season_buttons : Array[Button] = []
 var _weather_buttons : Array[Button] = []
 var _cloud_buttons : Array[Button] = []
@@ -53,6 +57,7 @@ func _ready() -> void:
 		queue_free()
 		return
 	_normal_day_length = _sun.day_length
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	_build()
 	_panel.hide()
 	print("Press ", OS.get_keycode_string(toggle_key), " to open the season test panel")
@@ -70,8 +75,11 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _process(_delta: float) -> void:
-	if _panel == null or not _panel.visible:
+func _process(delta: float) -> void:
+	if _panel == null:
+		return
+	_write_log(delta)
+	if not _panel.visible:
 		return
 	var state : WeatherState = _weather.CurrentState
 	var falling := "dry"
@@ -94,14 +102,33 @@ func _process(_delta: float) -> void:
 		_snow_label.text = "Snow on the ground  %d%%" % roundi(_snow.accumulation * 100.0)
 		_snow_slider.set_value_no_signal(_snow.accumulation)
 	for i in _season_buttons.size():
-		# The first button is "Off"
-		_season_buttons[i].set_pressed_no_signal(_seasons.enabled and _seasons.current_season == i - 1 or not _seasons.enabled and i == 0)
+		_season_buttons[i].set_pressed_no_signal(_seasons.enabled and _seasons.current_season == i)
+	_season_toggle.set_pressed_no_signal(_seasons.enabled)
+
+
+# One line every 5 seconds, to see afterwards which weather was slow and why:
+# GPU = time the graphics chip needs to draw a frame, CPU = time to prepare it
+func _write_log(delta: float) -> void:
+	_log_timer += delta
+	_frames += 1
+	if _log_timer < 5.0:
+		return
+	var state : WeatherState = _weather.CurrentState
+	var viewport := get_viewport().get_viewport_rid()
+	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(viewport)
+	var cpu := RenderingServer.viewport_get_measured_render_time_cpu(viewport) + RenderingServer.get_frame_setup_time_cpu()
+	_speed_label.text = "GPU %.1f ms, CPU %.1f ms" % [gpu, cpu]
+	print("%d FPS | GPU %.1f ms, CPU %.1f ms | %s day %d, %02d:00 | %.0f °C, clouds: cirrus %.1f alto %.1f cumulus %.1f stratocu %.1f stratus %.1f nimbo %.1f | rain %.1f snow %.1f, ground %d%% | storm cloud %s" % [
+			roundi(_frames / _log_timer), gpu, cpu,
+			_seasons.get_season_name() if _seasons.enabled else "no season", _seasons.day_of_season + 1, int(_sun.time_of_day * 24.0),
+			state.Temperature, state.CirrusWeight, state.AltocumulusWeight, state.CumulusWeight, state.StratocumulusWeight, state.StratusWeight, state.NimboWeight,
+			state.RainIntensity, state.SnowIntensity, roundi(_snow.accumulation * 100.0) if _snow else 0,
+			"%.0f km" % (_clouds.storm_cloud_distance / 1000.0) if _clouds.storm_cloud_strength > 0.0 else "no"])
+	_log_timer = 0.0
+	_frames = 0
 
 
 func _pick_season(index: int) -> void:
-	if index < 0:
-		_seasons.enabled = false
-		return
 	_seasons.set_season(index)
 	_seasons.enabled = true
 
@@ -109,6 +136,12 @@ func _pick_season(index: int) -> void:
 func _pick_weather(index: int) -> void:
 	_clouds.hold_weather(WEATHER[index][1])
 	for button in _cloud_buttons:
+		button.set_pressed_no_signal(false)
+
+
+func _bring_storm() -> void:
+	_clouds.approach_storm()
+	for button in _cloud_buttons + _weather_buttons:
 		button.set_pressed_no_signal(false)
 
 
@@ -136,17 +169,24 @@ func _build() -> void:
 	add_child(_panel)
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
+	box.add_theme_constant_override("separation", 3)
 	_panel.add_child(box)
 
 	_status = _label(box, "")
 	_status.add_theme_font_size_override("font_size", 20)
+	_speed_label = _label(box, "")
 
-	_label(box, "Season")
-	var names : Array[String] = ["Off"]
+	_season_toggle = CheckButton.new()
+	_season_toggle.text = "Seasons"
+	_season_toggle.focus_mode = Control.FOCUS_NONE
+	_season_toggle.add_theme_font_size_override("font_size", 14)
+	# Turning them on goes on where the calendar was
+	_season_toggle.toggled.connect(func(on: bool) -> void: _seasons.enabled = on)
+	box.add_child(_season_toggle)
+	var names : Array[String] = []
 	for season in _seasons.seasons:
 		names.append(season.season_name if season else "(empty)")
-	_season_buttons = _buttons(box, names, func(i: int) -> void: _pick_season(i - 1))
+	_season_buttons = _buttons(box, names, _pick_season)
 
 	_day_label = _label(box, "")
 	_day_slider = _slider(box, 1, _seasons.days_per_season, 1)
@@ -172,13 +212,10 @@ func _build() -> void:
 	_weather_buttons[0].set_pressed_no_signal(true)
 
 	if _thunder and _thunder.has_method("strike"):
-		var button := Button.new()
-		button.text = "Strike lightning"
-		button.focus_mode = Control.FOCUS_NONE
-		button.add_theme_font_size_override("font_size", 14)
-		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		button.pressed.connect(func() -> void: _thunder.strike())
-		box.add_child(button)
+		var row := HBoxContainer.new()
+		box.add_child(row)
+		_action(row, "Strike lightning", func() -> void: _thunder.strike())
+		_action(row, "Incoming storm", _bring_storm)
 
 	_label(box, "Only these clouds (pick one or more)")
 	var cloud_names : Array[String] = []
@@ -208,6 +245,15 @@ func _label(box: Control, text: String) -> Label:
 	label.add_theme_font_size_override("font_size", 14)
 	box.add_child(label)
 	return label
+
+
+func _action(row: Control, text: String, action: Callable) -> void:
+	var button := Button.new()
+	button.text = text
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 14)
+	button.pressed.connect(action)
+	row.add_child(button)
 
 
 # A row of buttons of which one is pressed

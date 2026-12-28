@@ -64,8 +64,6 @@ func _process(delta: float) -> void:
 
 	# Use inherited sun_node instead of the old 'sun' export
 	var sun_up := smoothstep(-0.12, 0.25, sun_node.basis.z.y) if sun_node else 1.0
-	if Engine.get_process_frames() % 120 == 0:
-		print("sun_up: ", sun_up, " | _current_alpha: ", _current_alpha)
 
 	var fog_colour = lerp(night_fog_color, day_fog_color, sun_up)
 

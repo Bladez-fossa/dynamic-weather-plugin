@@ -21,6 +21,9 @@ extends Resource
 @export_group("Weather")
 ## Share of the time with a sunny, almost cloudless sky.
 @export_range(0.0, 0.8) var clear_sky_chance : float = 0.25
+## How often grey days have stratocumulus, lumpy rolls with gaps between them,
+## instead of a flat grey sky.
+@export_range(0.0, 1.0) var stratocumulus_chance : float = 0.35
 ## Heaviest weather that can happen: about 0.45 = clouds only, 0.6 = steady rain, 1 = storms.
 @export_range(0.0, 1.0) var max_precipitation : float = 1.0
 ## How quickly the weather changes: 2 = twice as fast as normal.
@@ -36,6 +39,7 @@ func blend(other: WeatherSeason, amount: float) -> WeatherSeason:
 	mix.day_temperature = lerpf(day_temperature, other.day_temperature, amount)
 	mix.temperature_variation = lerpf(temperature_variation, other.temperature_variation, amount)
 	mix.clear_sky_chance = lerpf(clear_sky_chance, other.clear_sky_chance, amount)
+	mix.stratocumulus_chance = lerpf(stratocumulus_chance, other.stratocumulus_chance, amount)
 	mix.max_precipitation = lerpf(max_precipitation, other.max_precipitation, amount)
 	mix.weather_speed = lerpf(weather_speed, other.weather_speed, amount)
 	return mix

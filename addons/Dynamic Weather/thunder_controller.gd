@@ -46,6 +46,10 @@ signal LightningStruck(where: Vector3, distance: float)
 var _timer: Timer
 var _storm_active: bool = false
 var _bolt: LightningBolt
+var _far_timer: float = 4.0
+var _reach: float = 1.0          # how much of the flash gets here, less when far away
+var _in_storm_cloud: bool = false
+var _flash_height: float = 1050.0
 var _peak_energy: float = 16.0
 var _light_before: float = 1.0
 
@@ -115,6 +119,20 @@ func _on_thunder_timeout() -> void:
 
 ## Make lightning strike right now, in any weather. Leave "where" out for a random place.
 func strike(where: Vector3 = Vector3.INF) -> void:
+	_in_storm_cloud = false
+	_flash_height = cloud_height
+	_flash(where)
+
+
+# Lightning in a storm that is still far away, or already leaving
+func _strike_in_storm_cloud(spot: Vector3) -> void:
+	_in_storm_cloud = true
+	_flash_height = 3500.0
+	var offset := Vector2.from_angle(randf() * TAU) * randf_range(0.0, 2200.0)
+	_flash(Vector3(spot.x + offset.x, spot.y, spot.z + offset.y))
+
+
+func _flash(where: Vector3) -> void:
 	var camera := get_viewport().get_camera_3d()
 	var eye := camera.global_position if camera else Vector3.ZERO
 	if where == Vector3.INF:
@@ -123,11 +141,15 @@ func strike(where: Vector3 = Vector3.INF) -> void:
 
 	var lean := Vector2.from_angle(randf() * TAU) * randf_range(0.0, 350.0)
 	var top := Vector3(where.x + lean.x, where.y + cloud_height, where.z + lean.y)
+	_reach = remap(minf(distance, 3000.0), 500.0, 3000.0, 1.0, 0.4)
+	if distance > 3000.0:
+		_reach = 0.4 * exp((3000.0 - distance) / 3500.0)
+	_reach = clampf(_reach, 0.0, 1.0)
 	_bolt.strike(top, where, randf() < bolt_chance, flicker)
 
 	if lightning_light:
 		# Light the ground from the side the bolt is on. Far ones are weaker.
-		_peak_energy = flash_energy * clampf(remap(distance, 500.0, 3000.0, 1.0, 0.4), 0.3, 1.0)
+		_peak_energy = flash_energy
 		var source := where.lerp(top, 0.6)
 		if source.distance_to(eye) > 1.0:
 			var direction := (eye - source).normalized()
@@ -140,7 +162,12 @@ func strike(where: Vector3 = Vector3.INF) -> void:
 
 ## How bright the flash is right now, 0 to 1. The sky uses this to light the clouds.
 func get_flash() -> float:
-	return clampf(_bolt.brightness, 0.0, 1.0) if _bolt else 0.0
+	return clampf(_bolt.brightness, 0.0, 1.0) * _reach if _bolt else 0.0
+
+
+## The same for a flash inside the big storm cloud, which you see from any distance.
+func get_storm_cloud_flash() -> float:
+	return clampf(_bolt.brightness, 0.0, 1.0) if _bolt and _in_storm_cloud else 0.0
 
 
 ## The direction of the strike as seen from the camera.
@@ -148,15 +175,34 @@ func get_flash_direction() -> Vector3:
 	var camera := get_viewport().get_camera_3d()
 	if camera == null or _bolt == null:
 		return Vector3.UP
-	return (_bolt.ground_point + Vector3.UP * cloud_height - camera.global_position).normalized()
+	return (_bolt.ground_point + Vector3.UP * _flash_height - camera.global_position).normalized()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_watch_storm_cloud(delta)
 	if lightning_light == null:
 		return
 	var flash := get_flash()
 	lightning_light.visible = flash > 0.04
 	lightning_light.light_energy = _peak_energy * flash if lightning_light.visible else _light_before
+
+
+func _watch_storm_cloud(delta: float) -> void:
+	if _storm_active:
+		return
+	var sky := get_node_or_null("../WorldEnvironment")
+	var camera := get_viewport().get_camera_3d()
+	if sky == null or camera == null or not sky.has_method("get_storm_position"):
+		return
+	var spot : Vector3 = sky.get_storm_position()
+	if spot == Vector3.INF:
+		return
+	spot.y = camera.global_position.y - 5.0
+	var distance := spot.distance_to(camera.global_position)
+	_far_timer -= delta
+	if _far_timer <= 0.0 and distance > 3000.0 and distance < 22000.0:
+		_far_timer = randf_range(2.0, 7.0)
+		_strike_in_storm_cloud(spot)
 
 
 func _pick_place(camera: Camera3D, eye: Vector3) -> Vector3:
@@ -180,7 +226,7 @@ func _play_thunder(distance: float) -> void:
 	if sounds.is_empty():
 		return
 	if thunder_delay > 0.0:
-		await get_tree().create_timer(distance / 1000.0 * thunder_delay).timeout
+		await get_tree().create_timer(minf(distance / 1000.0 * thunder_delay, 6.0)).timeout
 		if not is_inside_tree():
 			return
 	var far := clampf(inverse_lerp(min_distance, max_distance, distance), 0.0, 1.0)
@@ -189,6 +235,8 @@ func _play_thunder(distance: float) -> void:
 	player.bus = bus
 	player.stream = sounds.pick_random()
 	player.volume_db = lerpf(volume_max_db, volume_min_db, far)
+	# Storms on the horizon are only a soft rumble
+	player.volume_db -= clampf((distance - max_distance) / 1000.0, 0.0, 14.0)
 	player.pitch_scale = randf_range(pitch_min, pitch_max)
 	player.finished.connect(player.queue_free)
 	add_child(player)

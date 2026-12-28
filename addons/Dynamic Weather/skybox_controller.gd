@@ -13,7 +13,7 @@ extends WorldEnvironment
 		if is_node_ready():
 			_apply_cloud_mode()
 ## Medium and High draw the clouds at half the screen resolution, Low at a quarter.
-## High also shows the clouds in reflections.
+## High adds small lumps, wisps and finer shadows, and shows the clouds in reflections.
 ## Low is blocky, but useful for integrated graphics on big screens.
 @export_enum("Low", "Medium", "High") var cloud_quality : int = 1:
 	set(value):
@@ -24,6 +24,9 @@ extends WorldEnvironment
 @export var cloud_wind_speed : float = 15.0
 ## Direction the wind blows towards, in degrees.
 @export_range(0.0, 360.0) var cloud_wind_angle : float = 45.0
+
+## How fast the big storm cloud boils upwards, in metres per second. 0 = frozen.
+@export_range(0.0, 200.0) var storm_cloud_boil : float = 45.0
 
 @export_group("Night")
 ## How much darker the sky gets at night: 0 = brightest, 1 = black.
@@ -37,6 +40,9 @@ extends WorldEnvironment
 # For Low, Medium and High: steps through the clouds, and steps towards the sun
 const QUALITY_STEPS = [24, 32, 56]
 const QUALITY_LIGHT_STEPS = [2, 3, 4]
+# Godot also draws the sky into a small picture around the scene, for soft light and
+# reflections. That happens all the time, so its size matters a lot for the speed.
+const QUALITY_REFLECTIONS = [Sky.RADIANCE_SIZE_64, Sky.RADIANCE_SIZE_128, Sky.RADIANCE_SIZE_128]
 
 const SKY_SHADER = preload("Shaders/sky_box.gdshader")
 const SKY_SHADER_FAST = preload("Shaders/sky_box_fast.gdshader")
@@ -46,8 +52,10 @@ const CIRRUS_NOISE = preload("Noise/cirrus.res")
 const CLOUD_COVERAGE = preload("Noise/cloud_coverage.res")
 
 var _cloud_offset : Vector2 = Vector2.ZERO
+var _sky_time : float = 0.0
 
 
+var _storm_spot : Vector3 = Vector3.ZERO
 var _last_sun_dir : Vector3 = Vector3.ZERO
 var _last_moon_dir : Vector3 = Vector3.ZERO
 
@@ -66,6 +74,10 @@ func _ready() -> void:
 func _uses_volumetric_clouds() -> bool:
 	return volumetric_clouds and RenderingServer.get_current_rendering_method() == "forward_plus"
 
+## False on renderers that can only show the mesh clouds, or when they are turned off.
+func has_volumetric_clouds() -> bool:
+	return _uses_volumetric_clouds()
+
 func _apply_cloud_mode() -> void:
 	var enabled := _uses_volumetric_clouds()
 	var mat = environment.sky.sky_material
@@ -78,12 +90,13 @@ func _apply_cloud_mode() -> void:
 	mat.set_shader_parameter("cloud_steps", QUALITY_STEPS[cloud_quality])
 	mat.set_shader_parameter("cloud_light_steps", QUALITY_LIGHT_STEPS[cloud_quality])
 	mat.set_shader_parameter("clouds_in_reflections", cloud_quality == 2)
+	mat.set_shader_parameter("cloud_fine_detail", cloud_quality == 2)
 	if Engine.is_editor_hint():
 		return
 
-	# The sky also lights the scene. High refreshes that light completely every frame,
-	# the others spread the work over several frames.
-	environment.sky.process_mode = Sky.PROCESS_MODE_REALTIME if cloud_quality == 2 else Sky.PROCESS_MODE_INCREMENTAL
+	# The sky also lights the scene. Spread that work over several frames.
+	environment.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	environment.sky.radiance_size = QUALITY_REFLECTIONS[cloud_quality]
 	mat.shader = SKY_SHADER_FAST if cloud_quality == 0 else SKY_SHADER
 
 	# Use either the volumetric clouds or the mesh clouds, never both
@@ -124,17 +137,48 @@ func _process(delta: float) -> void:
 		mat.set_shader_parameter("moon_brightness", $"../moon".get_phase_light())
 	mat.set_shader_parameter('moon_world_to_object', moon_basis.inverse()); # The world to object matrix is the inverse of the basis (which is object to world)
 
+	if not Engine.is_editor_hint():
+		_sky_time += delta
+		mat.set_shader_parameter("sky_time", _sky_time)
+
 	if volumetric_clouds and not Engine.is_editor_hint():
 		# Moving the sample point against the wind makes the clouds drift with it
+		mat.set_shader_parameter("cloud_wind_direction", Vector2.from_angle(deg_to_rad(cloud_wind_angle)))
 		_cloud_offset -= Vector2.from_angle(deg_to_rad(cloud_wind_angle)) * cloud_wind_speed * delta
 		mat.set_shader_parameter("cloud_wind_offset", _cloud_offset)
+		_place_storm_cloud(mat)
 		# Light the clouds up from inside when lightning strikes
 		var thunder = get_node_or_null("../ThunderController")
 		if thunder and thunder.has_method("get_flash"):
 			mat.set_shader_parameter("lightning_flash", thunder.get_flash())
 			mat.set_shader_parameter("lightning_dir", thunder.get_flash_direction())
+			mat.set_shader_parameter("storm_cloud_flash", thunder.get_storm_cloud_flash())
 
 	
+## Where the big storm cloud touches the ground. Vector3.INF if there is none to see.
+func get_storm_position() -> Vector3:
+	return _storm_spot if _uses_volumetric_clouds() else Vector3.INF
+
+func _place_storm_cloud(mat: ShaderMaterial) -> void:
+	_storm_spot = Vector3.INF
+	var clouds = get_node_or_null("../CloudOchestrator")
+	var camera := get_viewport().get_camera_3d()
+	if clouds == null or camera == null or not "storm_cloud_strength" in clouds:
+		return
+	mat.set_shader_parameter("storm_cloud_strength", clouds.storm_cloud_strength)
+	if clouds.storm_cloud_strength <= 0.0:
+		return
+	# It comes with the wind and passes a little to the side
+	var wind := Vector2.from_angle(deg_to_rad(cloud_wind_angle))
+	var spot : Vector2 = Vector2(camera.global_position.x, camera.global_position.z) \
+			+ wind * clouds.storm_cloud_distance + wind.orthogonal() * 1500.0
+	mat.set_shader_parameter("storm_cloud_position", spot)
+	mat.set_shader_parameter("storm_cloud_wind", wind)
+	mat.set_shader_parameter("storm_cloud_seed", clouds.storm_cloud_seed)
+	mat.set_shader_parameter("storm_cloud_rise", _sky_time * storm_cloud_boil)
+	if clouds.storm_cloud_strength > 0.6:
+		_storm_spot = Vector3(spot.x, 0.0, spot.y)
+
 func _on_weather_updated(state) -> void:
 	
 	var mat = environment.sky.sky_material
@@ -142,6 +186,7 @@ func _on_weather_updated(state) -> void:
 	mat.set_shader_parameter("cirrus_weight", state.CirrusWeight)
 	mat.set_shader_parameter("cumulus_weight", state.CumulusWeight)
 	mat.set_shader_parameter("stratus_weight", state.StratusWeight)
+	mat.set_shader_parameter("stratocumulus_weight", state.StratocumulusWeight)
 	mat.set_shader_parameter("nimbo_weight", state.NimboWeight)
 	mat.set_shader_parameter("altocumulus_weight", state.AltocumulusWeight)
 	mat.set_shader_parameter('fog_density',      state.FogDensity)

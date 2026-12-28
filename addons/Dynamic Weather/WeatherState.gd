@@ -17,6 +17,7 @@ extends Resource
 @export var AltocumulusWeight: float = 0.0
 @export var CumulusWeight: float = 0.0
 @export var StratusWeight: float = 0.0
+@export var StratocumulusWeight: float = 0.0
 @export var NimboWeight: float = 0.0
 
 @export var RainIntensity: float = 0.0
@@ -26,4 +27,4 @@ extends Resource
 
 ## How much the clouds block the sun: 0 = open sky, 1 = completely grey.
 func get_cloud_shade() -> float:
-	return clampf(maxf(maxf(NimboWeight, StratusWeight), maxf(AltocumulusWeight * 0.6, CumulusWeight * 0.4)), 0.0, 1.0)
+	return clampf(maxf(maxf(NimboWeight, maxf(StratusWeight, StratocumulusWeight * 0.7)), maxf(AltocumulusWeight * 0.6, CumulusWeight * 0.4)), 0.0, 1.0)

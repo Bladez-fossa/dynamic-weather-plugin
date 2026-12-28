@@ -11,6 +11,9 @@ extends Node
 ## Share of the time with a sunny, almost cloudless sky: 0.25 = about a quarter.
 ## Only works fully when Min Precipitation is 0. Storms stay as common as before.
 @export_range(0.0, 0.8) var clear_sky_chance: float = 0.25
+## How often grey days have stratocumulus: lumpy rolls with gaps between them,
+## instead of a flat grey sky. Needs the volumetric clouds. Seasons have their own value.
+@export_range(0.0, 1.0) var stratocumulus_chance: float = 0.35
 ## How high precipitation can go (1.0 = allows full storm)
 @export var max_precipitation: float = 1.0
 
@@ -22,11 +25,30 @@ extends Node
 ## How fast temperature drifts. Slower than the clouds, so cold spells last.
 @export var temperature_speed: float = 0.006
 
+# ── Storm cloud ───────────────────────────────────────────────────────────────
+## Show a cumulonimbus: a huge cloud that comes over the horizon before a storm,
+## brings it, and moves away afterwards. Needs the volumetric clouds.
+@export var storm_clouds: bool = true
+## How long before a storm you can see it coming, in seconds.
+@export_range(5.0, 300.0) var storm_warning: float = 35.0
+## Share of the storms that come with this cloud. The others grow out of the rain.
+@export_range(0.0, 1.0) var storm_cloud_chance: float = 0.4
+
 # ── Throttle ──────────────────────────────────────────────────────────────────
 ## Only push to WeatherManager when precipitation shifts by at least this much
 @export var update_threshold: float = 0.02
 ## Minimum time (seconds) between two weather pushes – prevents rapid jitter
 @export var min_push_interval: float = 0.5
+
+## How visible the storm cloud is, 0 to 1.
+var storm_cloud_strength: float = 0.0
+## Where it is along the wind, in metres: below 0 = still coming, 0 = overhead, above 0 = leaving.
+var storm_cloud_distance: float = 0.0
+## Changes with every new storm cloud, so each one gets its own shape.
+var storm_cloud_seed: Vector2 = Vector2.ZERO
+
+const STORM_AT := 0.6               # precipitation where storms begin
+const STORM_HORIZON := 27000.0      # a storm cloud appears this far away, in metres
 
 # ── Internal ──────────────────────────────────────────────────────────────────
 var _noise: FastNoiseLite
@@ -40,9 +62,18 @@ var _clear_below: float = 0.0       # noise values under this mean a clear sky
 var _samples := PackedFloat32Array()   # sorted noise values, to find the one above
 var _season: WeatherSeason          # set by the SeasonManager, null = no seasons
 var _season_temperature: float = 15.0
+## How much faster than normal the weather changes. Set by the SeasonManager.
+var calendar_speed: float = 1.0
 var _hold: float = -1.0             # fixed precipitation, -1 = changes by itself
 var _held_clouds: Dictionary = {}   # fixed cloud weights, empty = the weather decides
 var _push_now: bool = false
+var _storm_overhead: bool = false
+var _storm_known: bool = false       # the coming storm has been seen in the forecast
+var _storm_is_big: bool = false      # ...and brings a storm cloud
+var _next_storm: float = INF         # seconds until the next storm, as forecast
+var _forecast_timer: float = 0.0
+var _approach: float = 0.0           # seconds left of approach_storm()
+var _approach_time: float = 1.0
 var _reusable_state: WeatherState
 var _weather_manager: Node         # cached reference to WeatherManager
 var _time_since_push: float = 99.0  # start large so first push goes through
@@ -70,12 +101,14 @@ func _ready() -> void:
 		get_parent().SetWeather(_reusable_state)
 
 func _process(delta: float) -> void:
-	_noise_time += delta * noise_speed * (_season.weather_speed if _season else 1.0)
+	_noise_time += delta * noise_speed * (_season.weather_speed * calendar_speed if _season else 1.0)
 	_temperature_time += delta * temperature_speed
 	_temperature = _sample_temperature()
 	_time_since_push += delta
 
+	_follow_approach(delta)
 	var new_precip: float = _sample_precipitation()
+	_move_storm_cloud(delta, new_precip)
 
 	# Only push if the change is big enough AND enough time has passed
 	var changed: bool = absf(new_precip - _last_pushed) >= update_threshold \
@@ -104,24 +137,29 @@ func set_season(season: WeatherSeason, temperature: float, right_now: bool = fal
 ## The temperature decides between rain and snow. -1 lets it change by itself again.
 func hold_weather(precipitation: float) -> void:
 	_held_clouds = {}
+	_approach = 0.0
 	_hold = clampf(precipitation, 0.0, 1.0) if precipitation >= 0.0 else -1.0
 	_push_now = true
 
 ## Show only the clouds you name, from 0 to 1, for example {"Cumulus": 0.7, "Cirrus": 0.5}.
-## Names: Cirrus, Altocumulus, Cumulus, Stratus, Nimbo. {} goes back to normal weather.
+## Names: Cirrus, Altocumulus, Cumulus, Stratocumulus, Stratus, Nimbo, Cumulonimbus. {} goes back to normal weather.
 ## Nimbo brings rain or snow, but no thunder: use hold_weather(1.0) for a storm.
+## Cumulonimbus puts a storm cloud in the distance.
 func hold_clouds(weights: Dictionary) -> void:
 	_held_clouds = weights.duplicate()
+	_approach = 0.0
 	_hold = -1.0
 	if not weights.is_empty():
 		# How dark the day gets. Storms start at 0.6, so stay under that.
-		_hold = maxf(0.55 * weights.get("Nimbo", 0.0), 0.4 * weights.get("Stratus", 0.0))
+		_hold = maxf(0.55 * weights.get("Nimbo", 0.0),
+				maxf(0.4 * weights.get("Stratus", 0.0), 0.3 * weights.get("Stratocumulus", 0.0)))
 	_push_now = true
 
 func _sample_precipitation() -> float:
-	if _hold >= 0.0:
-		return _hold
-	var raw: float = (_noise.get_noise_1d(_noise_time) + 1.0) * 0.5
+	return _hold if _hold >= 0.0 else _precipitation_at(_noise_time)
+
+func _precipitation_at(time: float) -> float:
+	var raw: float = (_noise.get_noise_1d(time) + 1.0) * 0.5
 	# Everything under the threshold is a clear day. The values above it are spread
 	# out again from 0, and from 0.6 (where storms begin) nothing changes.
 	if raw <= _clear_below:
@@ -131,6 +169,91 @@ func _sample_precipitation() -> float:
 	if _season:
 		return raw * _season.max_precipitation
 	return lerpf(min_precipitation, max_precipitation, raw)
+
+## Let a storm roll in from the horizon. It breaks loose after this many seconds and
+## stays until you call hold_weather(-1.0) or hold_weather() with something else.
+func approach_storm(seconds: float = 25.0) -> void:
+	hold_weather(0.3)
+	_approach_time = maxf(seconds, 1.0)
+	_approach = _approach_time
+	storm_cloud_strength = 0.0
+	_storm_overhead = false
+
+func _follow_approach(delta: float) -> void:
+	if _approach <= 0.0:
+		return
+	_approach -= delta
+	# Fair at first, the first rain falls just before the storm arrives
+	_hold = lerpf(0.3, 0.57, smoothstep(0.55, 0.95, 1.0 - _approach / _approach_time))
+	if _approach <= 0.0:
+		_hold = 1.0
+		_push_now = true
+
+# The weather follows a noise curve, so its future is already known: look ahead for
+# the next storm, and bring its cloud over the horizon in time.
+func _find_next_storm(warning: float) -> float:
+	if _hold >= 0.0:
+		return INF
+	var speed: float = noise_speed * (_season.weather_speed * calendar_speed if _season else 1.0)
+	for i in range(1, 41):
+		var ahead: float = warning * i / 40.0
+		if _precipitation_at(_noise_time + ahead * speed) >= STORM_AT:
+			return ahead
+	return INF
+
+func _move_storm_cloud(delta: float, precipitation: float) -> void:
+	var warning: float = storm_warning / calendar_speed
+	var speed: float = STORM_HORIZON / warning
+	if _approach > 0.0:
+		_next_storm = _approach
+		speed = STORM_HORIZON / _approach_time
+	else:
+		_next_storm -= delta
+		_forecast_timer -= delta
+		if _forecast_timer <= 0.0:
+			_forecast_timer = 0.5
+			_next_storm = _find_next_storm(warning)
+			if _next_storm == INF or precipitation >= STORM_AT:
+				_storm_known = false
+			elif not _storm_known:
+				_storm_known = true
+				_storm_is_big = randf() < storm_cloud_chance
+
+	# In freezing air there are no thunderstorms, just heavy snow
+	var possible: bool = storm_clouds and _temperature > 2.0
+	var visible: bool = false
+	if _held_clouds.get("Cumulonimbus", 0.0) > 0.0:
+		if storm_cloud_strength <= 0.0:
+			_new_storm_cloud()
+		storm_cloud_distance = -12000.0
+		_storm_overhead = false
+		visible = true
+	elif possible and precipitation >= STORM_AT:
+		if storm_cloud_strength <= 0.0 and _hold >= 0.0:
+			_new_storm_cloud()
+			storm_cloud_distance = 0.0
+			_storm_overhead = true
+		elif storm_cloud_strength > 0.0:
+			_storm_overhead = true
+		storm_cloud_distance = move_toward(storm_cloud_distance, 0.0, speed * 2.0 * delta)
+		visible = _storm_overhead
+	elif _storm_overhead:
+		# The storm is over: its cloud moves on with the wind
+		storm_cloud_distance += speed * delta
+		visible = storm_cloud_distance < STORM_HORIZON
+		if storm_cloud_strength <= 0.0:
+			_storm_overhead = false
+	elif possible and _next_storm < warning * 1.05 and (_storm_is_big or _approach > 0.0):
+		if storm_cloud_strength <= 0.0:
+			_new_storm_cloud()
+			storm_cloud_distance = -_next_storm * speed
+		# Follow the forecast smoothly, even when it changes a little
+		storm_cloud_distance = move_toward(storm_cloud_distance, -_next_storm * speed, speed * 2.0 * delta)
+		visible = true
+	storm_cloud_strength = move_toward(storm_cloud_strength, 1.0 if visible else 0.0, delta * 0.25)
+
+func _new_storm_cloud() -> void:
+	storm_cloud_seed = Vector2(randf(), randf()) * 50000.0
 
 # Noise values are not spread evenly, so measure which value gives the wanted share
 func _find_clear_threshold(share: float) -> float:
@@ -147,6 +270,18 @@ func _measure_noise() -> void:
 func _sample_cirrus(p: float) -> float:
 	var raw: float = _noise.get_noise_1d(_noise_time * 1.7 + 9000.0) * 0.5 + 0.5
 	return smoothstep(0.30, 0.72, raw) * clampf(1.0 - p * 1.8, 0.0, 1.0)
+
+# 0 = flat stratus, 1 = lumpy stratocumulus. Changes slowly, so a grey spell keeps its look.
+func _sample_lumpiness() -> float:
+	var sky := get_node_or_null("../WorldEnvironment")
+	if sky == null or not sky.has_method("has_volumetric_clouds") or not sky.has_volumetric_clouds():
+		return 0.0      # the mesh clouds have no stratocumulus
+	var chance: float = _season.stratocumulus_chance if _season else stratocumulus_chance
+	if chance <= 0.0 or _samples.is_empty():
+		return 0.0
+	var edge: float = _samples[int((1.0 - chance) * (_samples.size() - 1))]
+	var raw: float = (_noise.get_noise_1d(_noise_time * 0.6 + 3000.0) + 1.0) * 0.5
+	return smoothstep(edge - 0.06, edge + 0.06, raw)
 
 func _sample_temperature() -> float:
 	if _season:
@@ -166,8 +301,14 @@ func _push_state() -> void:
 	_reusable_state.StratusWeight     = clampf(1.0 - absf(p - 0.42) * 5.5, 0.0, 0.75)
 	_reusable_state.NimboWeight       = clampf((p - 0.45) * 5.0, 0.0, 0.9)
 
+	# On lumpy days stratocumulus takes the place of the stratus and most of the cumulus
+	var lumpy: float = _sample_lumpiness() * clampf(1.4 - absf(p - 0.38) * 7.0, 0.0, 1.0)
+	_reusable_state.StratocumulusWeight = 0.85 * lumpy
+	_reusable_state.StratusWeight *= 1.0 - lumpy
+	_reusable_state.CumulusWeight *= 1.0 - lumpy * 0.8
+
 	if not _held_clouds.is_empty():
-		for cloud in ["Cirrus", "Altocumulus", "Cumulus", "Stratus", "Nimbo"]:
+		for cloud in ["Cirrus", "Altocumulus", "Cumulus", "Stratocumulus", "Stratus", "Nimbo"]:
 			_reusable_state.set(cloud + "Weight", clampf(_held_clouds.get(cloud, 0.0), 0.0, 1.0))
 
 	_reusable_state.Precipitation   = p
@@ -181,7 +322,7 @@ func _push_state() -> void:
 		_reusable_state.CirrusWeight,
 		maxf(_reusable_state.CumulusWeight,
 		maxf(_reusable_state.AltocumulusWeight,
-		maxf(_reusable_state.StratusWeight, _reusable_state.NimboWeight)))
+		maxf(maxf(_reusable_state.StratusWeight, _reusable_state.StratocumulusWeight), _reusable_state.NimboWeight)))
 	)
 
 	if _weather_manager:
