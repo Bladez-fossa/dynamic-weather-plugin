@@ -6,13 +6,8 @@
 [ext_resource type="Shader" uid="uid://dl4ht1pv2r7ta" path="res://Dynamic Weather/Shaders/sky_box.gdshader" id="4_nl4eu"]
 [ext_resource type="Texture2D" uid="uid://ckhfj0c8ac27i" path="res://Dynamic Weather/Noise/cloud_coverage.res" id="5_hb8ai"]
 [ext_resource type="Texture2D" uid="uid://cnbyitrmvjk33" path="res://Dynamic Weather/Noise/cirrus.res" id="5_uqavo"]
-[ext_resource type="CompressedCubemap" uid="uid://c6bud7dfluibj" path="res://Dynamic Weather/sky_color_files/moon_color_cubemap.jpg" id="5_wvd6x"]
 [ext_resource type="ImageTexture3D" uid="uid://cfhyek5n6wx6m" path="res://Dynamic Weather/Noise/cloud_detail.res" id="6_5o85q"]
-[ext_resource type="CompressedCubemap" uid="uid://qbkltcni12s6" path="res://Dynamic Weather/sky_color_files/star_color_cubemap.png" id="6_hnix3"]
-[ext_resource type="Texture2D" uid="uid://b744dcsy4of22" path="res://Dynamic Weather/sky_color_files/sun_view_gradient.png" id="7_how03"]
 [ext_resource type="ImageTexture3D" uid="uid://ca5yssyjrqkne" path="res://Dynamic Weather/Noise/cloud_shape.res" id="7_uqavo"]
-[ext_resource type="Texture2D" uid="uid://2w0wvfv7lo8i" path="res://Dynamic Weather/sky_color_files/sun_zenith_gradient.png" id="8_v4bmk"]
-[ext_resource type="Texture2D" uid="uid://cn3ut3awit5ds" path="res://Dynamic Weather/sky_color_files/view_zenith_gradient.png" id="9_i5xcw"]
 [ext_resource type="Script" uid="uid://5p6qhkdpp4uh" path="res://Dynamic Weather/skybox_controller.gd" id="10_66gt7"]
 [ext_resource type="Script" uid="uid://bkqyidojiwjml" path="res://Dynamic Weather/sun.gd" id="11_4hp4i"]
 [ext_resource type="Script" uid="uid://crtu2yj6yrtjn" path="res://Dynamic Weather/Scenes/moon.gd" id="11_ss58c"]
@@ -88,22 +83,10 @@ shader_parameter/sun_dir_previous = Vector3(-0.19051623, 0.9546989, -0.22859022)
 shader_parameter/moon_dir = Vector3(0.80112505, 0.59474266, -0.06693076)
 shader_parameter/camera_forward = Vector3(0, 0, 0)
 shader_parameter/sky_time = 0.0
-shader_parameter/sun_zenith_gradient = ExtResource("8_v4bmk")
-shader_parameter/view_zenith_gradient = ExtResource("9_i5xcw")
-shader_parameter/sun_view_gradient = ExtResource("7_how03")
 shader_parameter/sun_radius = 0.0210000009975
 shader_parameter/sun_color = Color(1, 1, 0.45490196, 1)
 shader_parameter/sun_brightness = 2.0
 shader_parameter/moon_radius = 0.05
-shader_parameter/moon_exposure = -0.9999992874999996
-shader_parameter/moon_cubemap = ExtResource("5_wvd6x")
-shader_parameter/moon_world_to_object = Basis(0.5938448, -0.8038283, -0.03476768, -0.07447866, -0.011893208, -0.9971517, 0.80112505, 0.5947428, -0.06693093)
-shader_parameter/star_cubemap = ExtResource("6_hnix3")
-shader_parameter/star_exposure = 0.0
-shader_parameter/star_power = 1.50000002375
-shader_parameter/star_latitude = 0.0
-shader_parameter/star_speed = 0.001
-shader_parameter/star_constellation_color = Color(0, 0.3, 0.6, 1)
 shader_parameter/cloud_coverage = 0.0
 shader_parameter/fog_density = 0.0
 shader_parameter/precipitation = 0.0

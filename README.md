@@ -11,7 +11,7 @@ rain, snow, thunder, lightning, and fog to your 3D Godot projects.
 - **Rain & snow particle systems** – fully automatic, follow the player, intensity blends smoothly
 - **Thunder & lightning** – audio and visual flashes triggered during heavy storms
 - **Dynamic fog overlay** – reduces visibility during heavy precipitation
-- **Day/night cycle** – clouds and fog darken at night, respond to the sun direction
+- **Day/night cycle** – sunrises and sunsets in changing colours, a moon with real phases and the real stars
 - **Automatic setup** – all nodes find their dependencies without manual wiring
 - **Customisable** – every visual parameter exposed in the Inspector with tooltips
 
@@ -82,10 +82,6 @@ $WeatherSystem.ResumeWeather()   # let it change by itself again
 
 It fades over in `TransitionDuration` seconds and stays until you call `ResumeWeather()`. `NimboWeight` brings the rain or snow, `Temperature` decides which. For quick changes there is also `hold_weather()` on **CloudOrchestrator**: 0 is clear, 0.5 is grey and 1 is a storm.
 
-## License
-
-This project is licensed under the MIT License – see the [LICENSE](LICENSE) file for details.
-
 ## Seasons
 
 Seasons are off by default. Turn on `Enabled` on the **SeasonManager** node to use them.
@@ -114,6 +110,10 @@ Cumulus, stratus, stratocumulus and nimbostratus live at the same height, so onl
 
 Every sunrise and sunset gets its own colours: golden, orange, red or pink. On **WorldEnvironment**, `Dusk Vividness` sets how strong they are and `Dusk Variation` how much they differ. `Sunrise Boost` gives mornings extra colour. From code, `new_dusk_colors()` picks new ones right away.
 
+## Moon and stars
+
+The moon goes through its phases (`Lunar Cycle Days` on the **Moon** node) and lights the ground at night. The stars turn slowly behind it: `Star Speed` on **WorldEnvironment**, where 0 keeps them still. `Moon Radius`, `Moon Light` and `Star Brightness` are in the sky material on the same node.
+
 ## Always day or always night
 
 Set `Day Night` on the **Sun** node to `Always Day` or `Always Night`. Time and the calendar go on, but the sun circles around the sky without setting, or without rising, as it does near the poles. It can be changed while playing.
@@ -121,6 +121,10 @@ Set `Day Night` on the **Sun** node to `Always Day` or `Always Night`. Time and 
 ## Cloud changes
 
 Clouds form and dissolve slowly, over about 15 seconds: `Cloud Change Time` on **WorldEnvironment**. After a cut or a time skip, call `hurry_clouds()` on it to let them catch up at once.
+
+## Speed
+
+Clouds are the most expensive part. `Cloud Quality` on **WorldEnvironment** has Low, Medium and High. If the graphics chip can't reach `Keep Fps` (40 by default), the clouds are drawn at a lower resolution until it can again. Set it to 0 to always keep the chosen quality.
 
 ## Storm clouds
 
@@ -139,3 +143,14 @@ Storms strike with random, branching bolts, set on the **ThunderController** nod
 ## Sound
 
 Rain and thunder are separate: rain on **RainController**, thunder on **ThunderController**. Each has its own volume and `Bus`, so you can give them their own volume settings. Use rain recordings without thunder in them. They are looped for you.
+
+## Credits
+
+- **Rain and thunder sounds:** Alex Maina (prod Pro)
+- **Icon:** Ren Odhiambo
+- **Moon and star pictures:** NASA's Scientific Visualization Studio, from the [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720) and Deep Star Maps, converted to cubemaps by Kelvin van Hoorn
+- **How the sky, moon and stars are drawn:** based on the [Godot skybox tutorial](https://kelvinvanhoorn.com/tutorials/godot_skybox_shader/) by Kelvin van Hoorn
+
+## License
+
+This project is licensed under the MIT License – see the [LICENSE](LICENSE) file for details. The parts made by others are listed in [THIRD_PARTY_LICENSES.md](addons/Dynamic%20Weather/THIRD_PARTY_LICENSES.md).

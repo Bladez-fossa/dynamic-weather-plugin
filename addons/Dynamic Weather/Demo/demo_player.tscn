@@ -1,0 +1,61 @@
+[gd_scene format=3 uid="uid://b1dem0p1ay3rs"]
+
+[ext_resource type="Script" uid="uid://bdem0p1ay3rgd" path="res://Dynamic Weather/Demo/demo_player.gd" id="1_player"]
+[ext_resource type="Script" uid="uid://cdem0cam3ragd" path="res://Dynamic Weather/Demo/demo_camera.gd" id="2_camera"]
+
+[sub_resource type="CapsuleShape3D" id="Shape"]
+radius = 0.35
+height = 1.8
+
+[sub_resource type="StandardMaterial3D" id="Skin"]
+resource_name = "Player"
+albedo_color = Color(0.46, 0.49, 0.53, 1)
+roughness = 0.6
+
+[sub_resource type="CapsuleMesh" id="Capsule"]
+material = SubResource("Skin")
+radius = 0.35
+height = 1.8
+
+[sub_resource type="StandardMaterial3D" id="Glass"]
+resource_name = "Visor"
+albedo_color = Color(0.08, 0.1, 0.13, 1)
+metallic = 0.6
+roughness = 0.2
+
+[sub_resource type="BoxMesh" id="Visor"]
+material = SubResource("Glass")
+size = Vector3(0.42, 0.16, 0.2)
+
+[node name="Player" type="CharacterBody3D"]
+collision_layer = 2
+script = ExtResource("1_player")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("Shape")
+
+[node name="Body" type="Node3D" parent="."]
+
+[node name="Capsule" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+mesh = SubResource("Capsule")
+
+[node name="Visor" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.52, -0.25)
+mesh = SubResource("Visor")
+
+[node name="CameraRig" type="Node3D" parent="."]
+script = ExtResource("2_camera")
+
+[node name="HeightPivot" type="Node3D" parent="CameraRig"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
+
+[node name="SidePivot" type="Node3D" parent="CameraRig/HeightPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.55, 0, 0)
+
+[node name="Camera3D" type="Camera3D" parent="CameraRig/HeightPivot/SidePivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 3.6)
+fov = 70.0
+near = 0.08
+far = 16384.0

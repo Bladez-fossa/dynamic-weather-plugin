@@ -2,16 +2,16 @@
 
 importer="cubemap_texture"
 type="CompressedCubemap"
-uid="uid://c6bud7dfluibj"
-path="res://.godot/imported/moon_color_cubemap.jpg-7c8dfa64544b4c190827060b8f666537.ccube"
+uid="uid://dobwtgriw2wqb"
+path="res://.godot/imported/moon_nasa.jpg-7f3d34fd069bf46a6079a57e591a6514.ccube"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Dynamic Weather/sky_color_files/moon_color_cubemap.jpg"
-dest_files=["res://.godot/imported/moon_color_cubemap.jpg-7c8dfa64544b4c190827060b8f666537.ccube"]
+source_file="res://Dynamic Weather/Sky/moon_nasa.jpg"
+dest_files=["res://.godot/imported/moon_nasa.jpg-7f3d34fd069bf46a6079a57e591a6514.ccube"]
 
 [params]
 

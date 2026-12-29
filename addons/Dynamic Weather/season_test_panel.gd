@@ -103,6 +103,8 @@ func _process(delta: float) -> void:
 	_time_label.text = "Time  %02d:%02d    %.0f hours of daylight" % [minutes / 60, minutes % 60, _sun.get_daylight_hours()]
 	_time_slider.set_value_no_signal(_sun.time_of_day)
 	_show_walking_speed()
+	if _quality_label:
+		_quality_label.text = "Cloud quality  " + _get_quality_name()
 	_day_label.text = "Day  %d of %d" % [_seasons.day_of_season + 1, _seasons.days_per_season]
 	_day_slider.set_value_no_signal(_seasons.day_of_season + 1)
 	_day_slider.editable = _seasons.enabled
@@ -126,14 +128,27 @@ func _write_log(delta: float) -> void:
 	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(viewport)
 	var cpu := RenderingServer.viewport_get_measured_render_time_cpu(viewport) + RenderingServer.get_frame_setup_time_cpu()
 	_speed_label.text = "GPU %.1f ms, CPU %.1f ms" % [gpu, cpu]
-	print("%d FPS | GPU %.1f ms, CPU %.1f ms | %s day %d, %02d:00 | %.0f °C, clouds: cirrus %.1f veil %.1f alto %.1f cumulus %.1f stratocu %.1f stratus %.1f nimbo %.1f | rain %.1f snow %.1f, ground %d%% | storm cloud %s" % [
+	print("%d FPS | GPU %.1f ms, CPU %.1f ms | %s day %d, %02d:00 | %.0f °C, clouds: cirrus %.1f veil %.1f alto %.1f cumulus %.1f stratocu %.1f stratus %.1f nimbo %.1f | rain %.1f snow %.1f, ground %d%% | storm cloud %s | %s, %dx%d, looking %d° up" % [
 			roundi(_frames / _log_timer), gpu, cpu,
 			_seasons.get_season_name() if _seasons.enabled else "no season", _seasons.day_of_season + 1, int(_sun.time_of_day * 24.0),
 			state.Temperature, state.CirrusWeight, state.CirrostratusWeight, state.AltocumulusWeight, state.CumulusWeight, state.StratocumulusWeight, state.StratusWeight, state.NimboWeight,
 			state.RainIntensity, state.SnowIntensity, roundi(_snow.accumulation * 100.0) if _snow else 0,
-			"%.0f km" % (_clouds.storm_cloud_distance / 1000.0) if _clouds.storm_cloud_strength > 0.0 else "no"])
+			"%.0f km" % (_clouds.storm_cloud_distance / 1000.0) if _clouds.storm_cloud_strength > 0.0 else "no",
+			_get_quality_name(), get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y, _get_camera_tilt()])
 	_log_timer = 0.0
 	_frames = 0
+
+
+func _get_quality_name() -> String:
+	if _sky == null or not "cloud_quality" in _sky:
+		return "no clouds"
+	var quality : String = ["Low", "Medium", "High"][_sky.cloud_quality]
+	return quality + " lowered to keep the speed" if _sky.is_quality_lowered() else quality
+
+
+func _get_camera_tilt() -> int:
+	var camera := get_viewport().get_camera_3d()
+	return roundi(rad_to_deg(asin(clampf(-camera.global_basis.z.y, -1.0, 1.0)))) if camera else 0
 
 
 func _pick_season(index: int) -> void:
@@ -231,7 +246,7 @@ func _build() -> void:
 		button.toggled.connect(_pick_clouds)
 
 	if _sky and "cloud_quality" in _sky:
-		_label(box, "Cloud quality")
+		_quality_label = _label(box, "Cloud quality")
 		var levels : Array[String] = ["Low", "Medium", "High"]
 		_buttons(box, levels, func(i: int) -> void:
 			_sky.cloud_quality = i)[_sky.cloud_quality].set_pressed_no_signal(true)
@@ -280,9 +295,10 @@ func _build() -> void:
 
 
 # ── Walking speed, only in the demo scene ───────────────────
-const WALKING := {"Walk": 5.0, "Run": 12.0, "Fast": 30.0, "Very fast": 80.0}
+const WALKING := {"Normal": 5.0, "Fast": 12.0, "Faster": 30.0, "Very fast": 80.0}
 var _player : Node
 var _walk_label : Label
+var _quality_label : Label
 var _walk_slider : HSlider
 
 func _add_walking_speed(box: Control) -> void:
@@ -290,7 +306,7 @@ func _add_walking_speed(box: Control) -> void:
 	_walk_slider = _slider(box, 1.0, 100.0, 1.0)
 	_walk_slider.value_changed.connect(func(speed: float) -> void:
 		if is_instance_valid(_player):
-			_player.MOVE_SPEED = speed)
+			_player.walk_speed = speed)
 	var row := HBoxContainer.new()
 	box.add_child(row)
 	for speed_name in WALKING:
@@ -304,8 +320,8 @@ func _show_walking_speed() -> void:
 	for part in [_walk_label, _walk_slider, _walk_slider.get_meta(&"row")]:
 		part.visible = _player != null
 	if _player:
-		_walk_slider.set_value_no_signal(_player.MOVE_SPEED)
-		_walk_label.text = "Walking speed  %d m/s, twice that with Shift" % roundi(_player.MOVE_SPEED)
+		_walk_slider.set_value_no_signal(_player.walk_speed)
+		_walk_label.text = "Walking speed  %d m/s, %d with Shift" % [roundi(_player.walk_speed), roundi(_player.walk_speed * _player.sprint_factor)]
 
 
 func _make_panel(panel: PanelContainer) -> VBoxContainer:

@@ -2,16 +2,16 @@
 
 importer="cubemap_texture"
 type="CompressedCubemap"
-uid="uid://qbkltcni12s6"
-path="res://.godot/imported/star_color_cubemap.png-c05ada9f8103dcf90ba674b798115bab.ccube"
+uid="uid://dgp2btaq7fga6"
+path="res://.godot/imported/stars_nasa.png-26ca6774bd5f176e1ea7badf4c69fa34.ccube"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Dynamic Weather/sky_color_files/star_color_cubemap.png"
-dest_files=["res://.godot/imported/star_color_cubemap.png-c05ada9f8103dcf90ba674b798115bab.ccube"]
+source_file="res://Dynamic Weather/Sky/stars_nasa.png"
+dest_files=["res://.godot/imported/stars_nasa.png-26ca6774bd5f176e1ea7badf4c69fa34.ccube"]
 
 [params]
 

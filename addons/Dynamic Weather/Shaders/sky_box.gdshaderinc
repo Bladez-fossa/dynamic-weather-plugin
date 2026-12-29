@@ -1,4 +1,4 @@
-// The whole sky: gradients, sun, moon, stars and clouds.
+// The whole sky: colours, sun, moon, stars and clouds.
 //
 // Used by two small shaders that only differ in cloud resolution:
 //   sky_box.gdshader       clouds at half resolution (Medium and High quality)
@@ -33,12 +33,6 @@ uniform vec3 camera_forward = vec3(0.0);
 // here: Godot would then redraw the sky in the editor without end, behind your game.
 uniform float sky_time = 0.0;
 
-// Sky gradients
-group_uniforms SkyGradients;
-uniform sampler2D sun_zenith_gradient : source_color, repeat_disable;
-uniform sampler2D view_zenith_gradient : source_color, repeat_disable;
-uniform sampler2D sun_view_gradient : source_color, repeat_disable;
-
 // Sun
 group_uniforms Sun;
 uniform float sun_radius : hint_range(0,1) = 0.05;
@@ -48,20 +42,22 @@ uniform float sun_brightness : hint_range(0.0, 10.0) = 2.0;
 
 // Moon
 group_uniforms Moon;
-uniform float moon_radius : hint_range(0, 1) = 0.05;
-uniform float moon_exposure : hint_range(-16,16) = 0;
-uniform samplerCube moon_cubemap : source_color, filter_linear;
-uniform mat3 moon_world_to_object;
+/// Half the width of the moon in the sky, in radians.
+uniform float moon_radius : hint_range(0.0, 0.3) = 0.05;
+/// How bright the lit side looks.
+uniform float moon_light : hint_range(0.0, 4.0) = 0.5;
+/// Photos of the whole moon by NASA, as a cubemap.
+uniform samplerCube moon_photo : source_color, filter_linear;
+/// Turns directions in the world into the moon's own. Set by skybox_controller.gd.
+uniform mat3 moon_axes;
 
 // Stars
 group_uniforms Stars;
-uniform samplerCube star_cubemap: source_color;
-uniform float star_exposure : hint_range(-16,16) = 0;
-uniform float star_power : hint_range(1,5) = 1;
-uniform float star_latitude : hint_range(-90, 90) = 0;
-uniform float star_speed = 0.001;
-uniform samplerCube star_constellation_cubemap : source_color;
-uniform vec3 star_constellation_color : source_color = vec3(0.0,0.3,0.6);
+/// NASA's map of the real stars, as a cubemap.
+uniform samplerCube star_photo : source_color;
+uniform float star_brightness : hint_range(0.0, 4.0) = 1.0;
+/// Turns directions in the world into those of the star map. Set by skybox_controller.gd.
+uniform mat3 star_axes = mat3(1.0);
 
 // Weather
 group_uniforms Weather;
@@ -76,7 +72,7 @@ uniform sampler2D cirrus_noise : filter_linear_mipmap, repeat_enable;
 
 // Night
 group_uniforms Night;
-/// How much darker the sky gets at night: 0 = as painted in the gradients, 1 = black.
+/// How much darker the sky gets at night: 0 = brightest, 1 = black.
 uniform float night_darkness : hint_range(0.0, 1.0) = 0.65;
 group_uniforms;
 
@@ -207,39 +203,50 @@ float get_sun_mask(vec3 view_dir, float radius, float pixel) {
 	return get_disc(view_dir, mix(sun_dir_previous, sun_dir, t), radius * 1.414, pixel);
 }
 
-float sphere_intersect(vec3 ray_dir, vec3 sphere_pos, float radius) {
-	vec3 oc = -sphere_pos;
-	float b = dot(oc, ray_dir);
-	float c = dot(oc, oc) - radius * radius;
-	float h = b * b - c;
-	return -b - sqrt(max(h, 0.0));
+// ── Day and night ──────────────────────────────────────────────
+// How far into the day or the night it is: 0 = the sun is low, 1 = it is straight above or below.
+float get_depth_of_day() {
+	return clamp((abs(sun_dir.y) - 0.2) / 0.8, 0.0, 1.0);
 }
 
-vec3 get_moon_texture(vec3 dir) {
-	dir = moon_world_to_object * dir;
-	dir.x = -dir.x;
-	dir.z = -dir.z;
-	return textureLod(moon_cubemap, dir, 0.0).rgb;
+float get_daylight() {
+	return smoothstep(-0.12, 0.13, sun_dir.y);
 }
 
-mat3 rotation3d(vec3 axis, float angle) {
-	axis = normalize(axis);
-	float s = sin(angle);
-	float c = cos(angle);
-	float oc = 1.0 - c;
-	return mat3(
-		vec3(oc * axis.x * axis.x + c,           oc * axis.x * axis.y - axis.z * s,  oc * axis.z * axis.x + axis.y * s),
-		vec3(oc * axis.x * axis.y + axis.z * s,  oc * axis.y * axis.y + c,           oc * axis.y * axis.z - axis.x * s),
-		vec3(oc * axis.z * axis.x - axis.y * s,  oc * axis.y * axis.z + axis.x * s,  oc * axis.z * axis.z + c)
-	);
+// The colour straight overhead
+vec3 get_overhead_color() {
+	float deep = get_depth_of_day();
+	vec3 night = mix(vec3(0.0072, 0.0112, 0.0205), vec3(0.0038, 0.0042, 0.0080), deep);
+	vec3 day = mix(vec3(0.115, 0.415, 0.690), vec3(0.071, 0.279, 0.690), deep);
+	return mix(night, day, get_daylight());
 }
 
-vec3 get_star_uvm(vec3 view_dir, float latitude, float local_sidereal_time) {
-	float tilt = PI * (latitude - 90.0) / 180.0;
-	mat3 tilt_rotation = rotation3d(vec3(-1.0, 0.0, 0.0), tilt);
-	float spin = (0.75 - local_sidereal_time) * 2.0 * PI;
-	mat3 spin_rotation = rotation3d(vec3(0.0, 1.0, 0.0), spin);
-	return spin_rotation * tilt_rotation * view_dir;
+// The clear sky: one colour overhead, a paler one towards the horizon where you look through
+// more air, and a glow around the sun.
+vec3 get_clear_sky(vec3 view_dir) {
+	float deep = get_depth_of_day();
+	float daylight = get_daylight();
+	vec3 low = mix(vec3(0.0006, 0.0006, 0.0012) + vec3(0.0200, 0.0320, 0.0800) * (1.0 - deep) * (1.0 - deep),
+			mix(vec3(0.265, 0.495, 0.610), vec3(0.212, 0.521, 0.990), deep), daylight);
+	vec3 glow = mix(vec3(0.0140, 0.0085, 0.0) * (1.0 - deep),
+			mix(vec3(0.050, 0.220, 0.100), vec3(0.130, 0.402, 0.342), deep), daylight);
+	float air = 1.0 - clamp(view_dir.y, 0.0, 1.0);
+	float near_sun = max(dot(view_dir, sun_dir), 0.0);
+	air *= air;
+	near_sun *= near_sun;
+	return (get_overhead_color() + low * air * air + glow * near_sun * near_sun) * get_night_dimming();
+}
+
+// ── Moon ───────────────────────────────────────────────────────
+// From far away a ball looks like a flat disc. "spot" is the place on that disc, in the
+// moon's own directions: the middle is 0, the rim is at length 1.
+vec3 get_moon(vec2 spot) {
+	// Which way the ground faces there. The moon's own z points away from us.
+	vec3 surface = vec3(spot, -sqrt(max(1.0 - dot(spot, spot), 0.0)));
+	float lit = max(dot(surface, moon_axes * sun_dir), 0.0);
+	// The top of the photo is the moon's north. It always points to the pole that the whole sky
+	// turns around, which is where the moon's own x points.
+	return texture(moon_photo, vec3(surface.y, surface.x, -surface.z)).rgb * lit * moon_light;
 }
 
 // ── Cirrus: thin streaks of ice crystals, highest of all ────────
@@ -316,8 +323,7 @@ CloudLight get_cloud_light(vec3 view_dir) {
 	light.color = use_sun ? sunlight : moonlight;
 
 	// Take the soft light from the sky itself, so it follows the time of day
-	vec2 uv = vec2((sun_dir.y + 1.0) * 0.5, 0.5);
-	vec3 zenith = textureLod(sun_zenith_gradient, uv, 0.0).rgb;
+	vec3 zenith = get_overhead_color();
 	float grey = dot(zenith, vec3(0.3, 0.5, 0.2));
 	light.sky = mix(zenith, vec3(grey), 0.55) * cloud_sky_brightness * get_night_dimming() + vec3(0.10, 0.11, 0.13) * day;
 	// Around sunrise and sunset the shaded sides are blue and violet, not grey
@@ -384,40 +390,12 @@ void sky() {
 		ALPHA = clouds.a;
 	} else {
 #endif
-	vec3 sun_dir_to_sun = sun_dir;
 	vec3 view_dir = EYEDIR;
-
-	float pixel = max(length(fwidth(view_dir)), 0.0005);
-
-	// Stars – only worked out at night, when they can be seen
-	bool stars_visible = sun_dir.y < 0.0 && !AT_CUBEMAP_PASS;
-	vec3 star_output = vec3(0.0);
-	vec3 constellation_output = vec3(0.0);
-	if (stars_visible) {
-		vec3 star_uvw = get_star_uvm(view_dir, star_latitude, mod(sky_time * star_speed, 1.0));
-		star_output = pow(textureLod(star_cubemap, star_uvw, 0.0).rgb, vec3(star_power));
-		constellation_output = textureLod(star_constellation_cubemap, star_uvw, 0.0).rgb;
-	}
-
-	// Angular dots
-	float sun_view_dot = dot(sun_dir_to_sun, view_dir);
-	float sun_zenith_dot = sun_dir_to_sun.y;
-	float view_zenith_dot = view_dir.y;
-
-	float sun_view_dot01 = (sun_view_dot + 1.0) * 0.5;
-	float sun_zenith_dot01 = (sun_zenith_dot + 1.0) * 0.5;
-
-	// Sky gradients
-	vec3 sun_zenith_color = texture(sun_zenith_gradient, vec2(sun_zenith_dot01, 0.5)).rgb;
-	vec3 view_zenith_color = texture(view_zenith_gradient, vec2(sun_zenith_dot01, 0.5)).rgb;
-	float vz_mask = pow(clamp(1.0 - view_zenith_dot, 0.0, 1.0), 4.0);
-
-	vec3 sun_view_color = texture(sun_view_gradient, vec2(sun_zenith_dot01, 0.5)).rgb;
-	float sv_mask = pow(clamp(sun_view_dot, 0.0, 1.0), 4.0);
-
-	vec3 sky_output = sun_zenith_color + vz_mask * view_zenith_color + sv_mask * sun_view_color;
-	sky_output *= get_night_dimming();
+	float pixel = max(length(fwidth(view_dir)), 0.0005);     // how much sky one pixel covers
+	float sun_view_dot = dot(view_dir, sun_dir);
 	float sun_height = get_sun_height();
+
+	vec3 sky_output = get_clear_sky(view_dir);
 	float dusk = get_dusk_amount(sun_height);
 	if (dusk > 0.0) {
 		sky_output = mix(sky_output, get_dusk_sky(view_dir), dusk);
@@ -437,32 +415,32 @@ void sky() {
 		float glow = 0.26 * exp(-max(away - 1.5, 0.0) / 1.3) + 0.07 * exp(-away / 6.0);
 		sun_output += sun_color * glow * sun_brightness * mix(vec3(1.0, 0.52, 0.20), vec3(1.0), smoothstep(0.0, 0.30, sun_dir.y));
 	}
-	sun_output *= smoothstep(-0.05, 0.05, sun_dir_to_sun.y);
+	sun_output *= smoothstep(-0.05, 0.05, sun_dir.y);
 
-	// Moon (no extra rotation – moon_dir already rotates via the node)
+	// Moon
 	vec3 moon_view = make_round ? keep_round(view_dir, moon_dir) : view_dir;
-	float moon_mask = get_disc(moon_view, moon_dir, moon_radius, max(length(fwidth(moon_view)), 0.0005));
+	float moon_pixel = max(length(fwidth(moon_view)), 0.0005);
+	float moon_mask = get_disc(moon_view, moon_dir, moon_radius, moon_pixel);
 	vec3 moon_output = vec3(0.0);
 	if (moon_mask > 0.0) {
-		float moon_intersect = sphere_intersect(moon_view, moon_dir, moon_radius);
-		vec3 moon_normal = normalize(moon_view * moon_intersect - moon_dir);
-		float moon_ndotl = clamp(dot(moon_normal, sun_dir_to_sun), 0.0, 1.0);
-		moon_output = moon_mask * moon_ndotl * exp2(moon_exposure) * get_moon_texture(moon_normal);
+		vec3 spot = moon_axes * (moon_view - moon_dir) / moon_radius;
+		moon_output = get_moon(spot.xy) * moon_mask;
 	}
 
-	// Stars – hide behind sun/moon
-	float star_mask = (1.0 - sun_mask) * (1.0 - moon_mask);
-	float star_strength = (1.0 - sun_view_dot01) * clamp(-sun_zenith_dot, 0.0, 1.0);
-
-	constellation_output *= star_constellation_color * star_mask * star_strength;
-	star_output *= star_mask * exp2(star_exposure) * star_strength;
+	// Stars, only looked up when it is dark enough to see them
+	vec3 star_output = vec3(0.0);
+	if (sun_dir.y < 0.0 && !AT_CUBEMAP_PASS) {
+		vec3 stars = textureLod(star_photo, star_axes * view_dir, 0.0).rgb;
+		// A little more contrast keeps the space between them dark
+		star_output = stars * sqrt(stars) * star_brightness * -sun_dir.y * (0.5 - 0.5 * sun_view_dot) * (1.0 - moon_mask);
+	}
 
 	// Fog
-	vec3 fog_color = sun_zenith_color * get_night_dimming();
+	vec3 fog_color = get_overhead_color() * get_night_dimming();
 	if (dusk > 0.0) {
 		fog_color = mix(fog_color, get_dusk_sky(normalize(vec3(view_dir.x, 0.1, view_dir.z))) * 0.7, dusk);
 	}
-	float fog_mask = fog_density * (1.0 - view_zenith_dot);
+	float fog_mask = fog_density * (1.0 - view_dir.y);
 	sky_output = mix(sky_output, fog_color, clamp(fog_mask, 0.0, 1.0));
 
 	// Cloud darkening
