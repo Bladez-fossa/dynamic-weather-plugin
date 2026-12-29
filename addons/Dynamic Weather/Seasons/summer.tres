@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="DynamicWeatherSeason" format=3 uid="uid://culxdpuxt74og"]
+
+[ext_resource type="Script" uid="uid://bdtbc2cvty4l8" path="res://Dynamic Weather/weather_season.gd" id="1_season"]
+
+[resource]
+script = ExtResource("1_season")
+season_name = "Summer"
+daylight_hours = 15.0
+night_temperature = 17.0
+day_temperature = 29.0
+clear_sky_chance = 0.5
+stratocumulus_chance = 0.2
+weather_speed = 1.4

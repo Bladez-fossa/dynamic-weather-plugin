@@ -1,0 +1,19 @@
+[remap]
+
+importer="oggvorbisstr"
+type="AudioStreamOggVorbis"
+uid="uid://ckft3fxg65rwh"
+path="res://.godot/imported/rain_light_loop.ogg-296bcbca68cc5a50c0f906b9121033be.oggvorbisstr"
+
+[deps]
+
+source_file="res://Dynamic Weather/Audio Files/Rain/rain_light_loop.ogg"
+dest_files=["res://.godot/imported/rain_light_loop.ogg-296bcbca68cc5a50c0f906b9121033be.oggvorbisstr"]
+
+[params]
+
+loop=true
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

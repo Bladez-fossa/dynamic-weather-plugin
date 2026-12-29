@@ -1,13 +1,13 @@
-[gd_resource type="Resource" script_class="WeatherState" format=3 uid="uid://kraqgvasxolg"]
+[gd_resource type="Resource" script_class="DynamicWeatherState" format=3 uid="uid://kraqgvasxolg"]
 
-[ext_resource type="Script" uid="uid://c3p8igqb8bhml" path="res://Dynamic Weather/WeatherState.cs" id="1_xxasp"]
+[ext_resource type="Script" uid="uid://byq00o00qfb8t" path="res://Dynamic Weather/WeatherState.gd" id="1_xxasp"]
 
 [resource]
 script = ExtResource("1_xxasp")
 CloudCoverage = 1.0
 Precipitation = 1.0
-FogDensity = 0.8
-AltocumulusWeight = 1.0
-RainIntensity = 1.0
-SnowIntensity = 1.0
-metadata/_custom_type_script = "uid://c3p8igqb8bhml"
+WindSpeed = 0.95
+FogDensity = 0.5
+LightMultiplier = 0.3
+NimboWeight = 0.9
+metadata/_custom_type_script = "uid://byq00o00qfb8t"

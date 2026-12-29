@@ -1,5 +1,4 @@
-class_name StratusSystem
-extends BaseCloudController
+extends DynamicWeatherCloudBase
 
 # ── Stratus Behaviour ─────────────────────────────────────────────────────────
 @export_category("Stratus Behaviour")
@@ -56,7 +55,7 @@ func _ready() -> void:
 	if weather_manager:
 		weather_manager.connect("WeatherUpdated", _on_weather_updated)
 	else:
-		push_error("StratusController: WeatherManager not found. Stratus clouds won't update.")
+		push_error("StratusController: DynamicWeather not found. Stratus clouds won't update.")
 
 func _generate_shells() -> void:
 	for i in SHELL_COUNT:
@@ -72,7 +71,7 @@ func _generate_shells() -> void:
 		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 		var mat = ShaderMaterial.new()
-		mat.shader = preload("res://Dynamic Weather/Shaders/stratus_shader.gdshader")
+		mat.shader = preload("Shaders/stratus_shader.gdshader")
 		mat.set_shader_parameter("shell_layer", float(i))
 		mesh_instance.set_surface_override_material(0, mat)
 

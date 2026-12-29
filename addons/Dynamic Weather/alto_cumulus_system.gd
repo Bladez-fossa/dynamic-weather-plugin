@@ -1,5 +1,4 @@
-class_name AltoCumulusSystem
-extends BaseCloudController
+extends DynamicWeatherCloudBase
 
 @export var coverage_speed: float = 1.2
 @export var precip_speed: float = 2.0
@@ -59,9 +58,8 @@ func _ready() -> void:
 
 	if weather_manager:
 		weather_manager.connect("WeatherUpdated", _on_weather_updated)
-		print("✅ Altocumulus: connected to WeatherManager")
 	else:
-		push_error("Altocumulus: WeatherManager not found.")
+		push_error("Altocumulus: DynamicWeather not found.")
 
 func _generate_shells() -> void:
 	for shell in _shells:
@@ -83,7 +81,7 @@ func _generate_shells() -> void:
 		mesh_instance.name = "AltoShell_%d" % i
 
 		var mat = ShaderMaterial.new()
-		mat.shader = preload("res://Dynamic Weather/Shaders/altocumulus.gdshader")
+		mat.shader = preload("Shaders/altocumulus.gdshader")
 		mat.set_shader_parameter("shell_layer", float(i))
 		mesh_instance.set_surface_override_material(0, mat)
 

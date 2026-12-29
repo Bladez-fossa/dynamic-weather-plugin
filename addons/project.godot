@@ -11,8 +11,8 @@ config_version=5
 [application]
 
 config/name="DYNAMIC WEATHER PLUGIN"
-run/main_scene="uid://dkg1h61wt3wb8"
-config/features=PackedStringArray("4.6", "C#", "Forward Plus")
+run/main_scene="uid://dwdem0sk7yc1a"
+config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://Dynamic Weather/icon.svg"
 
 [audio]
@@ -25,7 +25,7 @@ settings/stdout/print_fps=true
 
 [dotnet]
 
-project/assembly_name="PluginProject"
+project/assembly_name="DYNAMIC WEATHER PLUGIN"
 
 [physics]
 

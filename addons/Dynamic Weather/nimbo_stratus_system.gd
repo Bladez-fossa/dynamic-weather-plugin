@@ -1,5 +1,4 @@
-class_name NimboStratus
-extends BaseCloudController
+extends DynamicWeatherCloudBase
 
 # ── Nimbostratus Behaviour ──────────────────────────────────────────────────────
 @export_category("Nimbostratus Behaviour")
@@ -44,14 +43,8 @@ func _ready() -> void:
 
 	if weather_manager:
 		weather_manager.connect("WeatherUpdated", _on_weather_updated)
-		print("✅ Nimbostratus: connected to WeatherManager")
 	else:
-		push_error("Nimbostratus: WeatherManager not found.")
-
-	if sun_node and sun_node.has_method("apply_cloud_dimming"):
-		print("✅ Nimbostratus: sun node found and ready for dimming.")
-	else:
-		push_warning("Nimbostratus: sun node missing or lacks apply_cloud_dimming.")
+		push_error("Nimbostratus: DynamicWeather not found.")
 
 	_generate_shells()
 	_update_shell_materials(Vector3(0.0, 1.0, 0.0))
@@ -75,7 +68,7 @@ func _generate_shells() -> void:
 		mesh_instance.name = "NimboShell_%d" % i
 
 		var mat = ShaderMaterial.new()
-		mat.shader = preload("res://Dynamic Weather/Shaders/nimboStratus_shell.gdshader")
+		mat.shader = preload("Shaders/nimboStratus_shell.gdshader")
 		mat.set_shader_parameter("layer_index", float(i))
 		mesh_instance.set_surface_override_material(0, mat)
 
@@ -130,7 +123,7 @@ func _process(delta: float) -> void:
 
 func _update_shell_materials(sun_dir: Vector3) -> void:
 	for shell in _shells:
-		if not shell.visible:
+		if not shell.is_visible_in_tree():
 			continue   # skip invisible shells entirely — no point pushing uniforms
 
 		var mat := shell.get_active_material(0) as ShaderMaterial

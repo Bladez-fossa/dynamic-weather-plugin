@@ -1,5 +1,4 @@
-class_name CumulusSystem
-extends BaseCloudController
+extends DynamicWeatherCloudBase
 
 # ── Cumulus Behaviour ───────────────────────────────────────────────────────────
 @export_category("Cumulus Behaviour")
@@ -57,7 +56,7 @@ var _last_sun_energy : float   = -1.0
 var _last_coverage   : float   = -1.0
 var _appearance_dirty : bool = true   # for wind_speed / turbulence (inspector changes)
 
-const CLOUD_SHADER_PATH = "res://Dynamic Weather/Shaders/cumulus_shader.gdshader"
+const CLOUD_SHADER = preload("Shaders/cumulus_shader.gdshader")
 
 func _ready() -> void:
 	super._ready()
@@ -70,9 +69,8 @@ func _ready() -> void:
 
 	if weather_manager:
 		weather_manager.connect("WeatherUpdated", _on_weather_updated)
-		print("✅ Cumulus: connected to WeatherManager")
 	else:
-		push_error("Cumulus: WeatherManager not found. Cumulus clouds won't update.")
+		push_error("Cumulus: DynamicWeather not found. Cumulus clouds won't update.")
 
 func _generate_clouds() -> void:
 	var rng = RandomNumberGenerator.new()
@@ -99,7 +97,7 @@ func _generate_clouds() -> void:
 		_cloud_seeds.append(seed)
 
 		var mat = ShaderMaterial.new()
-		mat.shader = load(CLOUD_SHADER_PATH)
+		mat.shader = CLOUD_SHADER
 		mat.set_shader_parameter("cloud_seed", seed)
 		mat.set_shader_parameter("cloud_scale", rng.randf_range(0.8, 1.4))
 		mesh_instance.set_surface_override_material(0, mat)

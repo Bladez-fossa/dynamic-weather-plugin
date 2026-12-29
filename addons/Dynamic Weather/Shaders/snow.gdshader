@@ -1,33 +1,54 @@
 shader_type spatial;
-render_mode blend_mix, depth_draw_never, unshaded, cull_disabled;
+render_mode blend_mix, depth_draw_never, unshaded, cull_disabled, fog_disabled, shadows_disabled;
 
-uniform vec4  snow_color : source_color = vec4(0.92, 0.96, 1.0, 1.0);
-uniform float softness   : hint_range(0.0, 1.0) = 0.45;
-uniform float arm_blend  : hint_range(0.0, 1.0) = 0.28;
+#include "shelter.gdshaderinc"
 
-varying vec4 v_particle_color;
+uniform vec4 snow_color : source_color = vec4(0.92, 0.96, 1.0, 1.0);
+uniform float softness : hint_range(0.0, 1.0) = 0.45;
+uniform float arm_blend : hint_range(0.0, 1.0) = 0.5;
+/// How bright the surroundings are. Set by the snow script.
+uniform float light_level = 1.0;
+
+varying float fade;
+varying float star_amount;
 
 void vertex() {
-	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(
-		vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0),
-		vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0),
-		vec4(0.0, 0.0, length(MODEL_MATRIX[2].xyz), 0.0),
-		MODELVIEW_MATRIX[3]
-	);
-	v_particle_color = COLOR;
+	vec3 centre = MODEL_MATRIX[3].xyz;
+	float distance_away = length(centre - CAMERA_POSITION_WORLD);
+	float size = length(MODEL_MATRIX[0].xyz);
+
+	// Never smaller than about a pixel and a half: thinner flakes would flicker
+	float pixel = distance_away * 2.0 / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+	float grow = max(1.0, pixel * 1.6 / size);
+	fade = 1.0 / grow;
+	fade *= smoothstep(0.4, 1.4, distance_away);        // not right on the lens
+
+	// Appear and melt away gently. INSTANCE_CUSTOM.y is the flake's age, 0 to 1.
+	fade *= smoothstep(0.0, 0.12, INSTANCE_CUSTOM.y) * smoothstep(1.0, 0.85, INSTANCE_CUSTOM.y);
+
+	if (is_under_roof(centre - vec3(0.0, size * 0.5, 0.0))) {
+		fade = 0.0;
+		grow = 0.0;
+	}
+
+	// The star shape is only visible close up
+	star_amount = arm_blend * smoothstep(5.0, 1.5, distance_away);
+
+	// Turn to the camera, and spin slowly
+	float random = fract(sin(float(INSTANCE_ID) * 12.9898) * 43758.5453);
+	float spin = random * TAU + TIME * (random - 0.5) * 2.5;
+	vec2 corner = mat2(vec2(cos(spin), sin(spin)), vec2(-sin(spin), cos(spin))) * VERTEX.xy;
+	vec4 view_centre = VIEW_MATRIX * vec4(centre, 1.0);
+	view_centre.xy += corner * size * grow;
+	POSITION = PROJECTION_MATRIX * view_centre;
 }
 
 void fragment() {
-	vec2  uv    = UV * 2.0 - 1.0;
-	float dist  = length(uv);
-	float angle = atan(uv.y, uv.x);
-
-	float circle = 1.0 - smoothstep(softness, 1.0, dist);
-	float star   = pow(abs(cos(3.0 * angle)), 3.5);
-	float shape  = mix(circle, circle * star, arm_blend * circle);
-
-	if (shape < 0.004) discard;
-
-	ALBEDO = snow_color.rgb;
-	ALPHA  = shape * v_particle_color.a * snow_color.a;
+	vec2 p = UV * 2.0 - 1.0;
+	float dist = length(p);
+	float blob = 1.0 - smoothstep(softness * 0.6, 1.0, dist);
+	float arms = pow(abs(cos(3.0 * atan(p.y, p.x))), 6.0);
+	float star = (1.0 - smoothstep(0.75, 1.0, dist)) * mix(arms, 1.0, smoothstep(0.35, 0.05, dist));
+	ALBEDO = snow_color.rgb * light_level;
+	ALPHA = mix(blob, star, star_amount) * fade * snow_color.a;
 }

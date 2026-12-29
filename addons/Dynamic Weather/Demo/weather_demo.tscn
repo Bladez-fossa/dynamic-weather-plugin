@@ -1,0 +1,87 @@
+[gd_scene format=3 uid="uid://dwdem0sk7yc1a"]
+
+[ext_resource type="PackedScene" uid="uid://dkg1h61wt3wb8" path="res://Dynamic Weather/Scenes/weather_system.tscn" id="1_weather"]
+[ext_resource type="PackedScene" uid="uid://ds27r1gew3eih" path="res://Dynamic Weather/Player.tscn" id="2_player"]
+
+[sub_resource type="StandardMaterial3D" id="FloorMaterial"]
+resource_name = "Floor colour"
+albedo_color = Color(0.37254903, 0.4392157, 0.3137255, 1)
+metallic_specular = 0.2
+
+[sub_resource type="StandardMaterial3D" id="RoofMaterial"]
+resource_name = "Roof"
+albedo_color = Color(0.45, 0.24, 0.19, 1)
+roughness = 0.85
+
+[sub_resource type="StandardMaterial3D" id="WoodMaterial"]
+resource_name = "Wood"
+albedo_color = Color(0.36, 0.26, 0.18, 1)
+roughness = 0.9
+
+[node name="WeatherDemo" type="Node3D" unique_id=40489616]
+
+[node name="WeatherSystem" parent="." unique_id=1910508515 instance=ExtResource("1_weather")]
+
+[node name="SeasonManager" parent="WeatherSystem" index="15" unique_id=803415277]
+enabled = true
+
+[node name="SeasonTestPanel" parent="WeatherSystem" index="16" unique_id=1290677341]
+write_log = true
+
+[node name="Player" parent="." unique_id=657120439 instance=ExtResource("2_player")]
+
+[node name="Floor" type="CSGBox3D" parent="." unique_id=1759494406]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.05, 0)
+use_collision = true
+size = Vector3(1000, 0.1, 1000)
+material = SubResource("FloorMaterial")
+
+[node name="Hut" type="Node3D" parent="." unique_id=1022977944]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9, 0, -14)
+
+[node name="Roof" type="CSGBox3D" parent="Hut" unique_id=1065455778]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.1, 0)
+use_collision = true
+size = Vector3(10, 0.3, 8)
+material = SubResource("RoofMaterial")
+
+[node name="BackWall" type="CSGBox3D" parent="Hut" unique_id=428783005]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, -3.6)
+use_collision = true
+size = Vector3(9, 4, 0.2)
+material = SubResource("WoodMaterial")
+
+[node name="SideWall" type="CSGBox3D" parent="Hut" unique_id=560142513]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.4, 2, 0)
+use_collision = true
+size = Vector3(0.2, 4, 7.2)
+material = SubResource("WoodMaterial")
+
+[node name="Post1" type="CSGBox3D" parent="Hut" unique_id=1841742536]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.4, 2, 3.5)
+use_collision = true
+size = Vector3(0.3, 4, 0.3)
+material = SubResource("WoodMaterial")
+
+[node name="Post2" type="CSGBox3D" parent="Hut" unique_id=822516376]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.4, 2, 3.5)
+use_collision = true
+size = Vector3(0.3, 4, 0.3)
+material = SubResource("WoodMaterial")
+
+[node name="Help" type="CanvasLayer" parent="." unique_id=1442194210]
+
+[node name="Label" type="Label" parent="Help" unique_id=983598311]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -40.0
+offset_right = 616.0
+offset_bottom = -12.0
+grow_vertical = 0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.6)
+theme_override_constants/outline_size = 5
+text = "WASD to move, mouse to look, Esc frees the mouse, F1 or (Fn+F1) opens the weather menu"
+
+[editable path="WeatherSystem"]

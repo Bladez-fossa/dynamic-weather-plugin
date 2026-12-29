@@ -1,10 +1,15 @@
-class_name RainAudioController
 extends Node
+## The sound of rain. Thunder is separate: see the ThunderController.
 
 # ── Audio resources ──────────────────────────────────────────
 @export var light_rain_sound: AudioStream   # gentle rain
 @export var heavy_rain_sound: AudioStream   # storm rain
 @export var crossfade_speed: float = 2.0    # how fast to blend between light/heavy
+
+## Overall loudness of the rain.
+@export_range(-40.0, 12.0) var volume_db: float = 0.0
+## The audio bus to play on, for example one with its own volume setting in your game.
+@export var bus: StringName = &"Master"
 
 # ── Internals ────────────────────────────────────────────────
 var _player_light: AudioStreamPlayer
@@ -15,28 +20,25 @@ var _drizzle_blend: float = 0.0
 func _ready() -> void:
 	# Two players for seamless cross‑fading
 	_player_light = AudioStreamPlayer.new()
-	_player_light.bus = "MASTER"
+	_player_light.bus = bus
 	_player_light.stream = light_rain_sound
 	_player_light.volume_db = -80.0   # silent
 	add_child(_player_light)
 
 	_player_heavy = AudioStreamPlayer.new()
-	_player_heavy.bus = "MASTER"
+	_player_heavy.bus = bus
 	_player_heavy.stream = heavy_rain_sound
 	_player_heavy.volume_db = -80.0
 	add_child(_player_heavy)
 
-	# Start both players looping (inaudible at first)
-	if light_rain_sound:
-		_player_light.play()
-	if heavy_rain_sound:
-		_player_heavy.play()
+	# They only play while it rains, see _process
+	_make_loop(light_rain_sound)
+	_make_loop(heavy_rain_sound)
 
-	# Automatically find WeatherManager and connect to its WeatherUpdated signal
+	# Automatically find DynamicWeather and connect to its WeatherUpdated signal
 	var weather = _find_weather_manager()
 	if weather and weather.has_signal("WeatherUpdated"):
 		weather.WeatherUpdated.connect(_on_weather_updated)
-		print("✅ RainAudioController auto‑connected to WeatherManager")
 	else:
 		push_warning("RainAudioController: WeatherUpdated signal not found. Rain sounds won't update.")
 
@@ -62,15 +64,28 @@ func _on_weather_updated(state) -> void:
 	_rain_intensity = state.RainIntensity
 	_drizzle_blend = state.DrizzleBlend
 
-func _process(_delta: float) -> void:
-	# Calculate linear amplitudes (0..1)
-	var light_amp = lerp(0.0, 1.0, 1.0 - _drizzle_blend) * _rain_intensity
-	var heavy_amp = lerp(0.0, 1.0, _drizzle_blend) * _rain_intensity
+func _process(delta: float) -> void:
+	# The same mix as the drops you see: fine drops in any rain, big ones on top
+	var light_amp := clampf(_rain_intensity * 3.0, 0.0, 1.0) * maxf(_drizzle_blend, 0.3)
+	var heavy_amp := _rain_intensity * (1.0 - _drizzle_blend)
+	_update_player(_player_light, light_amp, delta)
+	_update_player(_player_heavy, heavy_amp, delta)
 
-	# Convert to dB safely – no zero → no -inf → no NaN
-	var light_target = linear_to_db(max(light_amp, 0.001))
-	var heavy_target = linear_to_db(max(heavy_amp, 0.001))
+func _update_player(player: AudioStreamPlayer, loudness: float, delta: float) -> void:
+	if player.stream == null:
+		return
+	if loudness > 0.01 and not player.playing:
+		# Start somewhere random, so it isn't the same rain every time
+		player.play(randf() * player.stream.get_length() * 0.9)
+	var target := linear_to_db(maxf(loudness, 0.001)) + volume_db
+	player.volume_db = lerpf(player.volume_db, target, minf(crossfade_speed * delta, 1.0))
+	if loudness <= 0.01 and player.playing and player.volume_db < volume_db - 50.0:
+		player.stop()
 
-	# Smooth volume adjustment
-	_player_light.volume_db = lerp(_player_light.volume_db, light_target, crossfade_speed * _delta)
-	_player_heavy.volume_db = lerp(_player_heavy.volume_db, heavy_target, crossfade_speed * _delta)
+# Make a sound repeat for as long as it rains, whatever its import settings say
+func _make_loop(sound: AudioStream) -> void:
+	if sound is AudioStreamOggVorbis or sound is AudioStreamMP3:
+		sound.loop = true
+	elif sound is AudioStreamWAV and sound.loop_mode == AudioStreamWAV.LOOP_DISABLED:
+		sound.loop_end = int(sound.get_length() * sound.mix_rate)
+		sound.loop_mode = AudioStreamWAV.LOOP_FORWARD
