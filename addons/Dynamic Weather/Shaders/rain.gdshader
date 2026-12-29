@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, blend_mix, depth_draw_never, fog_disabled, shadows_disabled;
 
+#include "shelter.gdshaderinc"
+
 uniform float drop_opacity : hint_range(0.0, 1.0) = 0.5;
 uniform vec3 rain_color : source_color = vec3(0.75, 0.82, 0.92);
 /// How bright the surroundings are: dark at night, a flash in lightning. Set by the rain script.
@@ -30,6 +32,12 @@ void vertex() {
 	// Lie along the direction of travel and turn the flat side to the camera.
 	// Doing this in the world, not on screen, gives the drops real perspective.
 	vec3 travel = normalize(MODEL_MATRIX[1].xyz);
+	// The lower end of the drop, whichever way its mesh points
+	vec3 tip = centre - travel * abs(VERTEX.y) * sign(travel.y);
+	if (is_under_roof(tip)) {
+		fade = 0.0;
+		VERTEX = vec3(0.0);
+	}
 	vec3 side = normalize(cross(travel, CAMERA_POSITION_WORLD - centre) + vec3(0.00001));
 	vec3 world = centre + side * VERTEX.x + travel * VERTEX.y;
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world, 1.0);

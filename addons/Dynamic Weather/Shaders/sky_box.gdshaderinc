@@ -27,6 +27,8 @@ group_uniforms Directions;
 uniform vec3 sun_dir; // towards the sun (from sky controller)
 uniform vec3 sun_dir_previous; // where the sun was last frame
 uniform vec3 moon_dir; // towards the moon (from sky controller)
+// Which way the camera looks, to keep the sun and moon round. Zero turns that off.
+uniform vec3 camera_forward = vec3(0.0);
 // Seconds the game has run, for drifting cirrus and turning stars. Don't use TIME in
 // here: Godot would then redraw the sky in the editor without end, behind your game.
 uniform float sky_time = 0.0;
@@ -40,7 +42,9 @@ uniform sampler2D sun_view_gradient : source_color, repeat_disable;
 // Sun
 group_uniforms Sun;
 uniform float sun_radius : hint_range(0,1) = 0.05;
+// Set these on the Sun node, not here
 uniform vec3 sun_color : source_color = vec3(1.0,1.0,1.0);
+uniform float sun_brightness : hint_range(0.0, 10.0) = 2.0;
 
 // Moon
 group_uniforms Moon;
@@ -66,6 +70,7 @@ uniform float fog_density : hint_range(0.0, 1.0) = 0.0;
 uniform float precipitation : hint_range(0.0, 1.0) = 0.0;
 uniform float light_multiplier : hint_range(0.0, 3.0) = 1.0;
 uniform float cirrus_weight : hint_range(0.0, 1.0) = 0.0;
+uniform float cirrostratus_weight : hint_range(0.0, 1.0) = 0.0;
 uniform float altocumulus_weight : hint_range(0.0, 1.0) = 0.0;
 uniform sampler2D cirrus_noise : filter_linear_mipmap, repeat_enable;
 
@@ -80,11 +85,118 @@ float get_night_dimming() {
 	return 1.0 - night_darkness * smoothstep(0.02, -0.30, sun_dir.y);
 }
 
+// ── Sunrise and sunset ──────────────────────────────────────────
+group_uniforms SunriseSunset;
+/// Colour of this morning or evening. skybox_controller.gd picks a new one every time.
+uniform vec3 dusk_tint = vec3(1.0);
+/// How strong the colours are: 0 = grey, 1 = natural, 2 = like a postcard.
+uniform float dusk_vividness : hint_range(0.0, 2.0) = 1.1;
+/// Keeps the colours deep while the sun climbs, in degrees. Set by skybox_controller.gd.
+uniform float dusk_depth = 0.0;
+group_uniforms;
+
+// The sun's height in degrees
+float get_sun_height() {
+	return degrees(asin(clamp(sun_dir.y, -1.0, 1.0)));
+}
+
+// Blend five colours, for a sun 9, 2, -3, -7 and -13 degrees high
+vec3 by_height(float height, vec3 c9, vec3 c2, vec3 cm3, vec3 cm7, vec3 cm13) {
+	vec3 c = mix(c2, c9, smoothstep(2.0, 9.0, height));
+	c = mix(cm3, c, smoothstep(-3.0, 2.0, height));
+	c = mix(cm7, c, smoothstep(-7.0, -3.0, height));
+	return mix(cm13, c, smoothstep(-13.0, -7.0, height));
+}
+
+// Makes the deep colours of a sun on the horizon last while it climbs
+float deepen(float height) {
+	return height - dusk_depth * smoothstep(-3.0, 4.0, height) * smoothstep(17.0, 6.0, height);
+}
+
+vec3 dusk_grade(vec3 color, float warm) {
+	color *= mix(vec3(1.0), dusk_tint, warm);
+	return max(mix(vec3(dot(color, vec3(0.3, 0.55, 0.15))), color, dusk_vividness), 0.0);
+}
+
+// How much of the sky is painted by get_dusk_sky: none by day and in the dark of night
+float get_dusk_amount(float height) {
+	return smoothstep(17.0, 8.0, height) * smoothstep(-19.0, -12.0, height);
+}
+
+// The sky around sunrise and sunset, in layers from the horizon up.
+vec3 get_dusk_sky(vec3 view_dir) {
+	float height = deepen(get_sun_height());
+	float up = max(view_dir.y, 0.0);
+	// 1 = towards the sun, 0 = away from it
+	float side = 0.5 + 0.5 * dot(normalize(view_dir.xz + 0.0001), normalize(sun_dir.xz + 0.0001));
+	side = mix(0.5, side, smoothstep(1.0, 0.75, up));
+	side = side * side * (3.0 - 2.0 * side);
+
+	// Towards the sun: glowing horizon, peach, rose, then blue
+	vec3 horizon = by_height(height, vec3(1.02, 0.74, 0.46), vec3(1.25, 0.47, 0.13), vec3(1.05, 0.25, 0.065), vec3(0.62, 0.14, 0.08), vec3(0.070, 0.045, 0.075));
+	vec3 low = by_height(height, vec3(0.70, 0.64, 0.56), vec3(0.86, 0.43, 0.25), vec3(0.70, 0.215, 0.175), vec3(0.36, 0.12, 0.17), vec3(0.036, 0.036, 0.080));
+	vec3 middle = by_height(height, vec3(0.31, 0.46, 0.64), vec3(0.38, 0.315, 0.40), vec3(0.265, 0.150, 0.265), vec3(0.13, 0.085, 0.21), vec3(0.018, 0.025, 0.062));
+
+	// Away from it: the shadow of the Earth rises blue-grey, with a pink band above
+	vec3 far_horizon = by_height(height, vec3(0.55, 0.55, 0.60), vec3(0.42, 0.33, 0.41), vec3(0.115, 0.135, 0.240), vec3(0.055, 0.070, 0.150), vec3(0.014, 0.019, 0.045));
+	vec3 far_low = by_height(height, vec3(0.41, 0.49, 0.63), vec3(0.47, 0.30, 0.39), vec3(0.330, 0.170, 0.275), vec3(0.120, 0.085, 0.190), vec3(0.013, 0.019, 0.048));
+	vec3 far_middle = by_height(height, vec3(0.19, 0.36, 0.60), vec3(0.175, 0.220, 0.415), vec3(0.110, 0.105, 0.255), vec3(0.050, 0.055, 0.155), vec3(0.010, 0.016, 0.042));
+	vec3 top = by_height(height, vec3(0.085, 0.23, 0.49), vec3(0.058, 0.135, 0.335), vec3(0.032, 0.062, 0.195), vec3(0.020, 0.036, 0.120), vec3(0.007, 0.012, 0.034));
+
+	horizon = mix(far_horizon, horizon, side);
+	low = mix(far_low, low, side);
+	middle = mix(far_middle, middle, side);
+
+	// The layers sink towards the horizon as the sun goes down
+	float sink = mix(0.72, 1.0, smoothstep(-8.0, 4.0, height));
+	vec3 color = mix(horizon, low, smoothstep(0.0, 0.15 * sink, up));
+	color = mix(color, middle, smoothstep(0.08 * sink, 0.40 * sink, up));
+	color = mix(color, top, smoothstep(0.30 * sink, 0.95, up));
+
+	// A wide golden glow around the place where the sun is, or went down
+	vec3 glow_dir = normalize(vec3(sun_dir.x, max(sun_dir.y, 0.0) * 0.8 + 0.01, sun_dir.z));
+	float near_sun = clamp(dot(view_dir, glow_dir), 0.0, 1.0);
+	vec3 glow = by_height(height, vec3(0.62, 0.44, 0.24), vec3(0.92, 0.38, 0.10), vec3(0.66, 0.17, 0.035), vec3(0.18, 0.035, 0.012), vec3(0.0));
+	color += glow * (0.42 * pow(near_sun, 7.0) + 0.55 * pow(near_sun, 45.0));
+	return dusk_grade(color, mix(0.35, 1.0, side) * smoothstep(0.75, 0.10, up));
+}
+
+// Sunlight up in the air: white, gold, orange, red, then gone. High clouds still see the
+// sun when it has set for you, so add a few degrees for them.
+vec3 get_sunlight(float height, float side) {
+	height = deepen(height);
+	vec3 color = mix(vec3(1.30, 0.86, 0.50), vec3(1.0, 0.97, 0.92), smoothstep(7.0, 20.0, height));
+	color = mix(vec3(1.50, 0.60, 0.25), color, smoothstep(2.0, 8.0, height));
+	color = mix(vec3(1.35, 0.34, 0.17), color, smoothstep(-2.0, 2.5, height));
+	color = mix(vec3(0.62, 0.12, 0.13), color, smoothstep(-5.0, -2.0, height));
+	color *= smoothstep(-7.0, -2.5, height);
+	float dusk = smoothstep(12.0, 4.0, height);
+	// Clouds opposite the sun turn pink rather than orange
+	color *= mix(vec3(1.0), mix(vec3(0.86, 0.92, 1.45), vec3(1.0), side), dusk);
+	return mix(color, dusk_grade(color, 1.0), dusk);
+}
+
 // ── Helpers ────────────────────────────────────────────────────
 // A round disc with a smooth, one pixel wide edge. A hard edge can only move in
 // whole pixels, which makes slow movement across the sky look jerky.
 float get_disc(vec3 view_dir, vec3 centre, float radius, float pixel) {
 	return 1.0 - smoothstep(radius - pixel, radius + pixel, length(view_dir - centre));
+}
+
+// A camera stretches round things near the edge of the picture into eggs. For the sun and
+// moon that looks wrong, so turn the view direction into the one that draws them round.
+vec3 keep_round(vec3 view_dir, vec3 centre) {
+	float centre_depth = dot(centre, camera_forward);
+	float view_depth = dot(view_dir, camera_forward);
+	if (centre_depth < 0.05 || view_depth < 0.05) {
+		return view_dir;
+	}
+	// How far this pixel is from the middle of the sun or moon, measured on the screen
+	vec3 offset = view_dir / view_depth - centre / centre_depth;
+	// Carry that over to the sky around the sun or moon itself
+	vec3 both = camera_forward + centre;
+	offset -= both * dot(offset, centre) / (1.0 + centre_depth);
+	return normalize(centre + offset);
 }
 
 // The sun moves fast when days are short, so also fill the gap since last frame
@@ -155,30 +267,68 @@ float get_cirrus(vec3 view_dir, vec3 camera) {
 	return clamp(ice * room, 0.0, 1.0) * smoothstep(0.015, 0.16, view_dir.y);
 }
 
+// ── Cirrostratus: a thin veil of ice crystals over the whole sky ─
+// Returns how much it covers this direction, 0 to 1.
+float get_cirrostratus(vec3 view_dir, vec3 camera, bool detailed) {
+	float height = max(view_dir.y, 0.0);
+	float thickness = cirrostratus_weight * 0.33;
+	if (detailed && height > 0.015) {
+		// Almost even, with a hint of long, soft fibres
+		vec2 uv = (camera.xz + view_dir.xz * 7000.0 / (height + 0.06)) / 52000.0 + vec2(sky_time * 0.0005, sky_time * 0.0002);
+		float fibres = texture(cirrus_noise, vec2(uv.x * 0.5 + uv.y * 0.2, uv.y * 1.3)).r * 0.6 + texture(cirrus_noise, uv * 0.37 + 0.4, 1.0).r * 0.4;
+		thickness *= mix(0.62, 1.38, smoothstep(0.25, 0.75, fibres));
+	}
+	// Towards the horizon you look through much more of it
+	return (1.0 - exp(-thickness / (height * 0.85 + 0.15))) * smoothstep(-0.02, 0.05, view_dir.y);
+}
+
+// Ice crystals bend light by at least 22 degrees. That draws a ring around the sun or
+// moon: red and sharp inside, fading outwards. When the light is low, crystals that lie
+// flat also make a bright spot on either side: sun dogs.
+vec3 get_halo(vec3 view_dir, vec3 light_dir) {
+	float angle = degrees(acos(clamp(dot(view_dir, light_dir), -1.0, 1.0)));
+	// Every colour bends a little further than the one before
+	vec3 outside = vec3(angle) - vec3(21.5, 22.0, 22.5);
+	vec3 ring = smoothstep(-0.5, 0.6, outside) * exp(-max(outside, 0.0) / 2.4);
+	float level = degrees(asin(clamp(view_dir.y, -1.0, 1.0)) - asin(clamp(light_dir.y, -1.0, 1.0)));
+	float dogs = exp(-level * level / 2.6) * (1.0 - smoothstep(0.45, 0.70, light_dir.y));
+	vec3 spots = smoothstep(-0.5, 0.6, outside) * exp(-max(outside, 0.0) / 1.7) * dogs;
+	return (ring * 0.36 + spots * 1.5) * smoothstep(-0.02, 0.06, light_dir.y);
+}
+
 #ifdef VOLUMETRIC_CLOUDS
 // ── Light on the clouds ─────────────────────────────────────────
-CloudLight get_cloud_light() {
+CloudLight get_cloud_light(vec3 view_dir) {
 	CloudLight light;
-	float sun_height = sun_dir.y;
-	float day = smoothstep(-0.12, 0.10, sun_height);
+	float height = get_sun_height();
+	float day = smoothstep(-0.12, 0.10, sun_dir.y);
+	float dusk = get_dusk_amount(height);
+	float side = 0.5 + 0.5 * dot(normalize(view_dir.xz + 0.0001), normalize(sun_dir.xz + 0.0001));
 
-	// White at noon, orange when low, nothing once the sun has set
-	vec3 sunlight = mix(vec3(1.25, 0.50, 0.20), vec3(1.0, 0.97, 0.92), smoothstep(0.0, 0.35, sun_height));
-	sunlight *= smoothstep(-0.08, 0.06, sun_height) * cloud_sun_brightness;
+	// The clouds are a kilometre up, so the sun sets later for them
+	vec3 sunlight = get_sunlight(height + 1.0, side) * cloud_sun_brightness * sun_color;
 	vec3 moonlight = vec3(0.55, 0.68, 1.0) * smoothstep(0.0, 0.2, moon_dir.y) * cloud_moon_brightness * moon_brightness;
+	moonlight *= smoothstep(-6.0, -12.0, height);
 
-	bool use_sun = sun_height > -0.08;
+	// Just after sunset the light comes from below, and the undersides glow
+	bool use_sun = height > -8.0;
 	light.direction = normalize(use_sun ? sun_dir : moon_dir);
 	light.color = use_sun ? sunlight : moonlight;
 
 	// Take the soft light from the sky itself, so it follows the time of day
-	vec2 uv = vec2((sun_height + 1.0) * 0.5, 0.5);
+	vec2 uv = vec2((sun_dir.y + 1.0) * 0.5, 0.5);
 	vec3 zenith = textureLod(sun_zenith_gradient, uv, 0.0).rgb;
 	float grey = dot(zenith, vec3(0.3, 0.5, 0.2));
 	light.sky = mix(zenith, vec3(grey), 0.55) * cloud_sky_brightness * get_night_dimming() + vec3(0.10, 0.11, 0.13) * day;
+	// Around sunrise and sunset the shaded sides are blue and violet, not grey
+	vec3 shade = by_height(deepen(height), vec3(0.33, 0.38, 0.50), vec3(0.245, 0.225, 0.345), vec3(0.135, 0.105, 0.195), vec3(0.045, 0.042, 0.088), vec3(0.016, 0.020, 0.040));
+	light.sky = mix(light.sky, dusk_grade(shade, 0.3), dusk);
 	light.sky += moonlight * 0.4;
 	// Thick cloud lets less light down to the horizon
-	light.haze = (light.sky * 0.75 + light.color * 0.22) * mix(1.0, 0.30, nimbo_weight);
+	light.haze = light.sky * 0.75 + light.color * 0.22;
+	// Far clouds melt into the sky behind them
+	light.haze = mix(light.haze, get_dusk_sky(normalize(vec3(view_dir.x, 0.05, view_dir.z))) * 0.85, dusk);
+	light.haze *= mix(1.0, 0.30, nimbo_weight);
 	light.haze += vec3(0.75, 0.85, 1.0) * lightning_flash * 0.30;
 	// A closed layer of stratus is grey: the sheet spreads the sunlight out
 	light.color *= mix(1.0, 0.55, stratus_weight) * mix(1.0, 0.80, stratocumulus_weight);
@@ -219,7 +369,7 @@ vec4 get_altocumulus(vec3 view_dir, vec3 camera, CloudLight light) {
 // ── Main sky ─────────────────────────────────────────────────────
 void sky() {
 #ifdef VOLUMETRIC_CLOUDS
-	CloudLight cloud_light = get_cloud_light();
+	CloudLight cloud_light = get_cloud_light(EYEDIR);
 	if (CLOUD_PASS) {
 		vec4 clouds;
 		if (AT_CUBEMAP_PASS && !clouds_in_reflections) {
@@ -267,18 +417,35 @@ void sky() {
 
 	vec3 sky_output = sun_zenith_color + vz_mask * view_zenith_color + sv_mask * sun_view_color;
 	sky_output *= get_night_dimming();
+	float sun_height = get_sun_height();
+	float dusk = get_dusk_amount(sun_height);
+	if (dusk > 0.0) {
+		sky_output = mix(sky_output, get_dusk_sky(view_dir), dusk);
+	}
+	float sun_side = 0.5 + 0.5 * dot(normalize(view_dir.xz + 0.0001), normalize(sun_dir.xz + 0.0001));
 
 	// Sun disc
-	float sun_mask = get_sun_mask(view_dir, sun_radius, pixel);
-	vec3 sun_output = sun_color * sun_mask;
+	bool make_round = !AT_CUBEMAP_PASS && dot(camera_forward, camera_forward) > 0.5;
+	vec3 sun_view = make_round ? keep_round(view_dir, sun_dir) : view_dir;
+	float sun_mask = get_sun_mask(sun_view, sun_radius, max(length(fwidth(sun_view)), 0.0005));
+	// Low down the sun turns from white to deep orange
+	vec3 low_sun = mix(vec3(1.0, 0.42, 0.10), vec3(1.0), smoothstep(-1.0, 13.0, sun_height));
+	vec3 sun_output = sun_color * low_sun * sun_mask * (1.0 + sun_brightness);
+	if (!AT_CUBEMAP_PASS) {
+		// The glow around it is what makes it look bright: the disc can't get whiter than white
+		float away = degrees(acos(clamp(dot(sun_view, sun_dir), -1.0, 1.0)));
+		float glow = 0.26 * exp(-max(away - 1.5, 0.0) / 1.3) + 0.07 * exp(-away / 6.0);
+		sun_output += sun_color * glow * sun_brightness * mix(vec3(1.0, 0.52, 0.20), vec3(1.0), smoothstep(0.0, 0.30, sun_dir.y));
+	}
 	sun_output *= smoothstep(-0.05, 0.05, sun_dir_to_sun.y);
 
 	// Moon (no extra rotation – moon_dir already rotates via the node)
-	float moon_mask = get_disc(view_dir, moon_dir, moon_radius, pixel);
+	vec3 moon_view = make_round ? keep_round(view_dir, moon_dir) : view_dir;
+	float moon_mask = get_disc(moon_view, moon_dir, moon_radius, max(length(fwidth(moon_view)), 0.0005));
 	vec3 moon_output = vec3(0.0);
 	if (moon_mask > 0.0) {
-		float moon_intersect = sphere_intersect(view_dir, moon_dir, moon_radius);
-		vec3 moon_normal = normalize(view_dir * moon_intersect - moon_dir);
+		float moon_intersect = sphere_intersect(moon_view, moon_dir, moon_radius);
+		vec3 moon_normal = normalize(moon_view * moon_intersect - moon_dir);
 		float moon_ndotl = clamp(dot(moon_normal, sun_dir_to_sun), 0.0, 1.0);
 		moon_output = moon_mask * moon_ndotl * exp2(moon_exposure) * get_moon_texture(moon_normal);
 	}
@@ -292,6 +459,9 @@ void sky() {
 
 	// Fog
 	vec3 fog_color = sun_zenith_color * get_night_dimming();
+	if (dusk > 0.0) {
+		fog_color = mix(fog_color, get_dusk_sky(normalize(vec3(view_dir.x, 0.1, view_dir.z))) * 0.7, dusk);
+	}
 	float fog_mask = fog_density * (1.0 - view_zenith_dot);
 	sky_output = mix(sky_output, fog_color, clamp(fog_mask, 0.0, 1.0));
 
@@ -308,6 +478,29 @@ void sky() {
 	moon_output *= mix(1.0, 0.0,  darkening);
 	star_output *= mix(1.0, 0.1,  darkening);
 
+	// Cirrostratus
+	if (cirrostratus_weight > 0.005) {
+		float veil = get_cirrostratus(view_dir, POSITION, !AT_CUBEMAP_PASS);
+		float towards_sun = clamp(sun_view_dot, 0.0, 1.0);
+		float after_sunset = smoothstep(-0.16, 0.02, sun_dir.y);
+		vec3 sunlight = get_sunlight(sun_height + 3.0, sun_side);
+		// How much of the moon is lit
+		float moon_phase = 0.5 - 0.5 * dot(sun_dir, moon_dir);
+		vec3 moonlight = vec3(0.62, 0.74, 1.0) * smoothstep(0.0, 0.2, moon_dir.y) * moon_phase * moon_phase * (1.0 - after_sunset);
+
+		vec3 veil_light = sunlight * (0.66 + 0.16 * pow(towards_sun, 5.0) + 0.45 * pow(towards_sun, 140.0));
+		veil_light += moonlight * (0.012 + 0.10 * pow(clamp(dot(moon_dir, view_dir), 0.0, 1.0), 60.0));
+		sky_output = mix(sky_output, veil_light, veil);
+		if (!AT_CUBEMAP_PASS) {
+			float strength = smoothstep(0.15, 0.80, cirrostratus_weight) * (1.0 - darkening);
+			sky_output += (get_halo(view_dir, sun_dir) * sunlight * 0.75 + get_halo(view_dir, moon_dir) * moonlight * 0.10) * strength;
+		}
+		// The sun still shines through, but the stars hardly do
+		sun_output *= 1.0 - veil * 0.15;
+		moon_output *= 1.0 - veil * 0.5;
+		star_output *= 1.0 - min(veil * 1.6, 0.95);
+	}
+
 	// Cirrus
 	bool high_clouds_visible = !AT_CUBEMAP_PASS;
 #ifdef VOLUMETRIC_CLOUDS
@@ -319,9 +512,8 @@ void sky() {
 		// Ice lets sunlight straight through, so it glows around the sun
 		float towards_sun = clamp(sun_view_dot, 0.0, 1.0);
 		float glow = 0.25 * pow(towards_sun, 6.0) + 0.60 * pow(towards_sun, 60.0);
-		vec3 sunlight = mix(vec3(1.25, 0.52, 0.28), vec3(1.0, 0.99, 0.97), smoothstep(-0.02, 0.30, sun_dir.y));
 		// So high up that it catches the light well after sunset
-		sunlight *= smoothstep(-0.16, 0.02, sun_dir.y);
+		vec3 sunlight = get_sunlight(sun_height + 3.0, sun_side);
 		float moonlight = clamp(moon_dir.y, 0.0, 1.0) * (0.03 + 0.10 * pow(clamp(dot(moon_dir, view_dir), 0.0, 1.0), 8.0));
 		vec3 ice_light = sunlight * (0.86 + glow) + vec3(0.62, 0.74, 1.0) * moonlight * (1.0 - smoothstep(-0.16, 0.02, sun_dir.y));
 

@@ -1,7 +1,7 @@
-class_name WeatherSeason
+class_name DynamicWeatherSeason
 extends Resource
 ## The weather of one season. The four in the "Seasons" folder are ready to use.
-## Edit them, or make your own: New Resource > WeatherSeason, then add it to the
+## Edit them, or make your own: New Resource > DynamicWeatherSeason, then add it to the
 ## list on the SeasonManager node. A year can have any number of seasons.
 
 @export var season_name : String = "Season"
@@ -31,8 +31,8 @@ extends Resource
 
 
 ## A mix of this season and another one: 0 = this one, 1 = the other.
-func blend(other: WeatherSeason, amount: float) -> WeatherSeason:
-	var mix := WeatherSeason.new()
+func blend(other: DynamicWeatherSeason, amount: float) -> DynamicWeatherSeason:
+	var mix := DynamicWeatherSeason.new()
 	mix.season_name = season_name if amount < 0.5 else other.season_name
 	mix.daylight_hours = lerpf(daylight_hours, other.daylight_hours, amount)
 	mix.night_temperature = lerpf(night_temperature, other.night_temperature, amount)

@@ -1,15 +1,16 @@
-class_name WeatherManager
+@tool
+class_name DynamicWeather
 extends Node3D
 
 # Signal, property and method names stay in PascalCase on purpose: the other
 # scripts and weather_system.tscn look them up by these exact names.
 signal StormStateChanged(active: bool)
-signal WeatherTransitionStarted(target_state: WeatherState)
-signal WeatherTransitionCompleted(final_state: WeatherState)
-signal WeatherUpdated(current_state: WeatherState)
+signal WeatherTransitionStarted(target_state: DynamicWeatherState)
+signal WeatherTransitionCompleted(final_state: DynamicWeatherState)
+signal WeatherUpdated(current_state: DynamicWeatherState)
 
-@export var CurrentState: WeatherState
-@export var TargetState: WeatherState
+@export var CurrentState: DynamicWeatherState
+@export var TargetState: DynamicWeatherState
 @export var TransitionDuration: float = 5.0
 @export var _precipitationSystem: Node
 @export var _snowSystem: Node
@@ -28,7 +29,7 @@ const SIGNAL_INTERVAL: float = 0.1
 
 var _signal_timer: float = 0.0
 var _transition_timer: float = 0.0
-var _start_state: WeatherState
+var _start_state: DynamicWeatherState
 var _transitioning: bool = false
 var _storm_active: bool = false
 
@@ -41,17 +42,18 @@ var _last_wind_speed: float = -1.0
 
 
 func _ready() -> void:
-	print("WeatherManager Ready")
-	if TargetState == null or CurrentState == null:
-		print("❌ Weather states are not assigned in the inspector!")
+	if Engine.is_editor_hint():
 		return
-	print("✅ Weather states are assigned in the inspector!")
-	print("Snow system: ", _snowSystem)
-	SetWeather(TargetState)
+	if TargetState == null or CurrentState == null:
+		push_error("Dynamic Weather: Current State and Target State must be set on the weather system.")
+		return
+	# Work on a copy, or the .tres file itself would change while you play
+	CurrentState = CurrentState.duplicate()
+	change_weather(TargetState)
 
 
 func _process(delta: float) -> void:
-	if CurrentState == null:
+	if Engine.is_editor_hint() or CurrentState == null:
 		return
 
 	# ── Transition tick ────────────────────────────────────────
@@ -64,7 +66,6 @@ func _process(delta: float) -> void:
 		if t >= 1.0:
 			_transitioning = false
 			WeatherTransitionCompleted.emit(CurrentState)
-			print("Transition complete")
 
 			# Force a signal and precipitation push at transition end
 			# so all systems land exactly on the final state
@@ -105,7 +106,6 @@ func _process(delta: float) -> void:
 	if stormy != _storm_active:
 		_storm_active = stormy
 		StormStateChanged.emit(_storm_active)
-		print("⛈️ STORM ACTIVE" if stormy else "🌤️ STORM ENDED")
 
 	# ── WeatherUpdated, throttled to SIGNAL_INTERVAL ───────────
 	_signal_timer += delta
@@ -115,14 +115,35 @@ func _process(delta: float) -> void:
 		_signal_timer = 0.0
 
 
-func SetWeather(new_state: WeatherState) -> void:
+## Choose the weather yourself. It fades over in TransitionDuration seconds and stays until
+## you call ResumeWeather(). NimboWeight brings the rain or snow, Temperature decides which.
+func SetWeather(new_state: DynamicWeatherState) -> void:
 	if new_state == null:
-		print("❌ Target weather state is null!")
+		push_warning("SetWeather needs a DynamicWeatherState, but got null.")
+		return
+	# A copy, so you can go on changing yours without surprises
+	var state := new_state.duplicate() as DynamicWeatherState
+	var clouds := get_node_or_null("CloudOrchestrator")
+	if clouds and clouds.has_method("follow_state"):
+		clouds.follow_state(state)
+	change_weather(state)
+
+
+## Let the weather change by itself again.
+func ResumeWeather() -> void:
+	var clouds := get_node_or_null("CloudOrchestrator")
+	if clouds and clouds.has_method("hold_weather"):
+		clouds.hold_weather(-1.0)
+
+
+## Used by the CloudOrchestrator for its own weather. Use SetWeather() in your game.
+func change_weather(new_state: DynamicWeatherState) -> void:
+	if new_state == null:
 		return
 	_transitioning = true
 	TargetState = new_state
 	WeatherTransitionStarted.emit(TargetState)
-	_start_state = CurrentState.duplicate() as WeatherState
+	_start_state = CurrentState.duplicate() as DynamicWeatherState
 	_transition_timer = 0.0
 
 
@@ -131,7 +152,7 @@ func _derive_rain_from_clouds() -> void:
 	var stratus: float = CurrentState.StratusWeight
 
 	# Clamp wind
-	CurrentState.WindSpeed = clampf(CurrentState.WindSpeed, -1.0, 1.0)
+	CurrentState.WindSpeed = clampf(CurrentState.WindSpeed, 0.0, 1.0)
 
 	# Drizzle comes from stratus clouds that are not producing heavy precipitation.
 	CurrentState.DrizzleBlend = clampf(stratus - nimbo, 0.0, 1.0)
@@ -162,6 +183,7 @@ func _interpolate_state(t: float) -> void:
 	CurrentState.LightMultiplier = lerpf(_start_state.LightMultiplier, TargetState.LightMultiplier, t)
 
 	CurrentState.CirrusWeight = lerpf(_start_state.CirrusWeight, TargetState.CirrusWeight, t)
+	CurrentState.CirrostratusWeight = lerpf(_start_state.CirrostratusWeight, TargetState.CirrostratusWeight, t)
 	CurrentState.AltocumulusWeight = lerpf(_start_state.AltocumulusWeight, TargetState.AltocumulusWeight, t)
 	CurrentState.CumulusWeight = lerpf(_start_state.CumulusWeight, TargetState.CumulusWeight, t)
 	CurrentState.StratusWeight = lerpf(_start_state.StratusWeight, TargetState.StratusWeight, t)
@@ -170,3 +192,60 @@ func _interpolate_state(t: float) -> void:
 
 	# Rain, drizzle and snow are not lerped here: _derive_rain_from_clouds()
 	# always recalculates them from the cloud weights right after this.
+
+
+# ── Warnings in the editor ──────────────────────────────────
+# What you miss without these nodes. The others can be deleted without harm.
+const PARTS := {
+	"WorldEnvironment": "there is no sky and there are no clouds.",
+	"CloudOrchestrator": "the weather doesn't change by itself.",
+	"Sun": "time stands still in the early afternoon and nothing lights the scene.",
+	"Moon": "nights have no moon and no moonlight.",
+}
+
+var _check_waiting: bool = false
+
+func _enter_tree() -> void:
+	if Engine.is_editor_hint():
+		# Look again when nodes come and go, for the yellow warning signs
+		get_tree().node_added.connect(_check_later)
+		get_tree().node_removed.connect(_check_later)
+
+
+func _exit_tree() -> void:
+	if Engine.is_editor_hint():
+		get_tree().node_added.disconnect(_check_later)
+		get_tree().node_removed.disconnect(_check_later)
+
+
+func _check_later(_node: Node) -> void:
+	if _check_waiting or not is_inside_tree():
+		return
+	_check_waiting = true
+	await get_tree().create_timer(0.5).timeout
+	_check_waiting = false
+	update_configuration_warnings()
+
+
+func _get_configuration_warnings() -> PackedStringArray:
+	var warnings := PackedStringArray()
+	if not is_inside_tree() or get_tree().edited_scene_root == null:
+		return warnings
+	if CurrentState == null or TargetState == null:
+		warnings.append("Current State and Target State are empty, so there will be no weather.\nDrag ClearWeather.tres into both.")
+	for part in PARTS:
+		if not has_node(part):
+			warnings.append("The node '%s' is missing: %s" % [part, PARTS[part]])
+	var sun := get_node_or_null("Sun")
+	if sun and "day_length" in sun and sun.day_length <= 0.0:
+		warnings.append("Day Length on the Sun must be more than 0 seconds.")
+	for node in get_tree().edited_scene_root.find_children("*", "Node", true, false):
+		if node == self or is_ancestor_of(node):
+			continue
+		if node is WorldEnvironment and node.environment:
+			warnings.append("'%s' has a sky of its own, which hides the weather sky here in the editor.\nWhile you play, the weather sky takes its place and your other settings, such as glow, stay. You can also delete it." % node.name)
+		elif node is DirectionalLight3D and node.visible and not node.is_in_group(&"keep_light"):
+			warnings.append("'%s' is a second sun. The weather has its own, so this one is turned off while you play.\nDelete it, or add it to the group \"keep_light\" to keep it on." % node.name)
+		elif node.get_script() == get_script():
+			warnings.append("There is another weather system in this scene: '%s'. One is enough." % node.name)
+	return warnings

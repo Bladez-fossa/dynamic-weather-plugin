@@ -1,4 +1,3 @@
-class_name SnowAccumulator
 extends Node3D
 ## Snow that settles on the ground, builds up while it snows and melts afterwards.
 ##
@@ -47,15 +46,11 @@ signal AccumulationChanged(amount: float)
 @export_group("Shelter")
 ## Keep the ground dry under roofs, bridges and trees. Needs colliders on them.
 @export var respect_roofs : bool = true
-## What counts as a roof.
+## What counts as a roof, for the ground and for falling rain and snow.
 @export_flags_3d_physics var roof_mask : int = 1
 
 const GROUND_SHADER = preload("Shaders/snow_ground.gdshader")
 const PATCH_NOISE = preload("Noise/cloud_coverage.res")
-const CELLS := 64            # the shelter map is this many cells wide...
-const CELL_SIZE := 0.75      # ...of this many metres each
-const RAYS_PER_TICK := 48
-const OPEN_SKY := -10000.0
 
 ## Snow on the ground right now: 0 = bare, 1 = fully covered.
 var accumulation : float = 0.0
@@ -70,20 +65,14 @@ var _weather : Node
 var _sun : Node
 var _clouds : Node
 
-var _heights := PackedFloat32Array()
-var _queue : Array[Vector2i] = []
-var _next_cell : int = 0
-var _map_cell := Vector2i(999999, 999999)
-var _map : ImageTexture
-var _map_dirty : bool = false
-var _ignored : Array[RID] = []
+var _shelter : DynamicWeatherShelter
 
 
 func _ready() -> void:
 	_snow = get_node_or_null("../Snow")
 	_weather = get_parent()
 	_sun = get_node_or_null("../Sun")
-	_clouds = get_node_or_null("../CloudOchestrator")
+	_clouds = get_node_or_null("../CloudOrchestrator")
 	accumulation = start_amount
 
 	_material = ShaderMaterial.new()
@@ -91,13 +80,9 @@ func _ready() -> void:
 	# Draw before all other see-through things, or it would paint over falling snow
 	_material.render_priority = -100
 	_material.set_shader_parameter("patch_noise", PATCH_NOISE)
-	_material.set_shader_parameter("shelter_cell", CELL_SIZE)
-	_material.set_shader_parameter("shelter_cells", float(CELLS))
-
-	_heights.resize(CELLS * CELLS)
-	_heights.fill(OPEN_SKY)
-	_map = ImageTexture.create_from_image(_map_image())
-	_material.set_shader_parameter("shelter_map", _map)
+	_shelter = DynamicWeatherShelter.find_for(self)
+	_shelter.roof_mask = roof_mask
+	_shelter.add_material(_material)
 
 	get_tree().node_added.connect(_on_node_added)
 	_rescan.call_deferred()
@@ -152,7 +137,7 @@ func _process(delta: float) -> void:
 
 func _physics_process(_delta: float) -> void:
 	if _showing and respect_roofs:
-		_update_shelter_map()
+		_shelter.keep_up_to_date()
 
 
 # ── Showing the snow ───────────────────────────────────────
@@ -229,7 +214,7 @@ func _wants_snow(node: Node) -> bool:
 	# Not on characters, and not on the weather's own fog, rain and cloud meshes
 	var parent : Node = node.get_parent()
 	while parent:
-		if parent is CharacterBody3D or parent is GPUParticles3D or parent is BaseCloudController:
+		if parent is CharacterBody3D or parent is GPUParticles3D or parent is DynamicWeatherCloudBase:
 			return false
 		parent = parent.get_parent()
 	return true
@@ -241,72 +226,3 @@ func _in_group(node: Node, group: StringName) -> bool:
 			return true
 		node = node.get_parent()
 	return false
-
-
-# ── Shelter map ────────────────────────────────────────────
-# Rays from above find the highest surface in every cell around the camera, a few
-# at a time. Anything well below that surface is under a roof and stays dry.
-func _update_shelter_map() -> void:
-	var camera : Camera3D = get_viewport().get_camera_3d()
-	if camera == null:
-		return
-	var middle := Vector2i(floori(camera.global_position.x / CELL_SIZE), floori(camera.global_position.z / CELL_SIZE))
-	# Follow the camera in steps of a few metres rather than for every cell
-	if maxi(absi(middle.x - _map_cell.x), absi(middle.y - _map_cell.y)) >= 4:
-		_move_map(middle)
-
-	var top : float = camera.global_position.y + 60.0
-	for i in RAYS_PER_TICK:
-		var cell : Vector2i
-		if not _queue.is_empty():
-			cell = _queue.pop_back()             # new cells first
-		else:
-			cell = _map_cell + Vector2i(_next_cell % CELLS, _next_cell / CELLS) - Vector2i(CELLS / 2, CELLS / 2)
-			_next_cell = (_next_cell + 1) % (CELLS * CELLS)
-		var height : float = _cast(Vector3((cell.x + 0.5) * CELL_SIZE, top, (cell.y + 0.5) * CELL_SIZE))
-		var index : int = _index(cell)
-		if absf(_heights[index] - height) > 0.02:
-			_heights[index] = height
-			_map_dirty = true
-
-	if _map_dirty and Engine.get_physics_frames() % 6 == 0:
-		_map_dirty = false
-		_map.update(_map_image())
-
-
-func _move_map(middle: Vector2i) -> void:
-	var half := Vector2i(CELLS / 2, CELLS / 2)
-	var old := Rect2i(_map_cell - half, Vector2i(CELLS, CELLS))
-	var now := Rect2i(middle - half, Vector2i(CELLS, CELLS))
-	_map_cell = middle
-	_queue = _queue.filter(func(cell: Vector2i) -> bool: return now.has_point(cell))
-	for y in range(now.position.y, now.end.y):
-		for x in range(now.position.x, now.end.x):
-			var cell := Vector2i(x, y)
-			if not old.has_point(cell):
-				_heights[_index(cell)] = OPEN_SKY
-				_queue.append(cell)
-	_map_dirty = true
-	_material.set_shader_parameter("shelter_centre", (Vector2(middle) + Vector2(0.5, 0.5)) * CELL_SIZE)
-
-
-func _cast(from: Vector3) -> float:
-	var query := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 200.0, roof_mask, _ignored)
-	var hit : Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
-	if hit.is_empty():
-		return OPEN_SKY
-	# Characters and loose objects move about, so they don't count as roofs
-	if hit.collider is CharacterBody3D or hit.collider is RigidBody3D:
-		if not _ignored.has(hit.rid):
-			_ignored.append(hit.rid)
-			return _cast(from)
-		return OPEN_SKY
-	return hit.position.y
-
-
-func _index(cell: Vector2i) -> int:
-	return posmod(cell.x, CELLS) + CELLS * posmod(cell.y, CELLS)
-
-
-func _map_image() -> Image:
-	return Image.create_from_data(CELLS, CELLS, false, Image.FORMAT_RF, _heights.to_byte_array())

@@ -1,5 +1,4 @@
-class_name StormFog
-extends BaseCloudController
+extends DynamicWeatherCloudBase
 
 @export var day_fog_color: Color = Color(0.78, 0.80, 0.84, 1.0)
 @export var night_fog_color: Color = Color(0.10, 0.12, 0.18, 1.0)  # dark blue-grey
@@ -7,41 +6,24 @@ extends BaseCloudController
 var _mesh_instance: MeshInstance3D = null
 var _current_alpha: float = 0.0
 var _target_alpha: float  = 0.0
-var _camera: Camera3D = null
 
 func _ready() -> void:
 	super._ready()   # finds sun_node and weather_manager automatically
 
-	_camera = get_viewport().get_camera_3d()
-	if not _camera:
-		push_error("FogVolume: No active camera found!")
-		return
-
-	# Reparent to camera (deferred to avoid tree modification in _ready)
-	call_deferred("_reparent_to_camera")
-
-	# Connect to WeatherManager using inherited weather_manager
-	if weather_manager and weather_manager.has_signal("WeatherUpdated"):
-		weather_manager.connect("WeatherUpdated", _on_weather_updated)
-		print("✅ FogVolume: connected to WeatherManager")
-	else:
-		push_warning("FogVolume: WeatherManager not found – fog won't react to weather.")
-
-func _reparent_to_camera() -> void:
-	var parent = get_parent()
-	if parent:
-		parent.remove_child(self)
-	if _camera:
-		_camera.add_child(self)
-		transform = Transform3D.IDENTITY
-		_mesh_instance = _find_mesh_instance()
+	process_priority = 10      # after the camera has moved
+	_mesh_instance = _find_mesh_instance()
 	if _mesh_instance:
 		var mat := ShaderMaterial.new()
 		mat.shader = preload("Shaders/fog_volumee.gdshader")
 		_mesh_instance.material_override = mat
-		print("✅ Shader material assigned")
 	else:
 		push_error("FogVolume: No MeshInstance3D child found!")
+
+	# Connect to DynamicWeather using inherited weather_manager
+	if weather_manager and weather_manager.has_signal("WeatherUpdated"):
+		weather_manager.connect("WeatherUpdated", _on_weather_updated)
+	else:
+		push_warning("FogVolume: DynamicWeather not found – fog won't react to weather.")
 
 func _find_mesh_instance() -> MeshInstance3D:
 	for child in get_children():
@@ -59,8 +41,12 @@ func _process(delta: float) -> void:
 		return
 
 	_current_alpha = lerpf(_current_alpha, _target_alpha, delta * 0.8)
+	# Stay around whichever camera is active, also one that was added later
+	var camera := get_viewport().get_camera_3d()
+	if camera:
+		global_position = camera.global_position
 	# Invisible fog still costs a full screen of work, so don't draw it
-	_mesh_instance.visible = _current_alpha > 0.003
+	_mesh_instance.visible = _current_alpha > 0.003 and camera != null
 
 	# Use inherited sun_node instead of the old 'sun' export
 	var sun_up := smoothstep(-0.12, 0.25, sun_node.basis.z.y) if sun_node else 1.0

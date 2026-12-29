@@ -1,4 +1,3 @@
-class_name WeatherType
 extends RefCounted
 
 # Usage: WeatherType.Type.Stormy

@@ -1,4 +1,3 @@
-class_name MoonSystem
 extends Node3D
 ## Moves the moon along the same path across the sky as the sun: up in the east,
 ## down in the west. It falls a little further behind the sun every day, which

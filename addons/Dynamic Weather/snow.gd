@@ -1,4 +1,3 @@
-class_name SnowSytem
 extends GPUParticles3D
 ## Falling snow, from a few drifting flakes to a blizzard.
 ##
@@ -22,6 +21,11 @@ extends GPUParticles3D
 ## Sideways speed of the flakes in the heaviest snow, in metres per second.
 @export_range(0.0, 20.0) var blizzard_wind : float = 5.0
 
+@export_category("Roofs")
+## Keep the flakes out from under roofs, bridges and trees. Needs colliders on them.
+## What counts as a roof is set on the SnowAccumulator node: Roof Mask.
+@export var stop_at_roofs : bool = true
+
 const FADE_SPEED := 0.35
 const AREA := Vector3(9.0, 6.0, 9.0)   # snow fills this box around the camera, in metres
 const VEIL_SHADER = preload("Shaders/snow_veil.gdshader")
@@ -36,6 +40,7 @@ var _time: float = 0.0
 var _drift := Vector2.ZERO
 var _ground_depth: float = 2.0   # how far the ground is below the camera
 
+var _shelter: DynamicWeatherShelter
 var _veil: MeshInstance3D
 var _veil_material: ShaderMaterial
 var _sun: Node
@@ -46,10 +51,8 @@ var _sky: Node
 
 func _ready() -> void:
 	player = _find_player()
-	if player:
-		print("✅ Snow: player found – ", player.name)
 	_sun = get_node_or_null("../Sun")
-	_moon = get_node_or_null("../moon")
+	_moon = get_node_or_null("../Moon")
 	_lightning = get_node_or_null("../Lightning")
 	_sky = get_node_or_null("../WorldEnvironment")
 
@@ -62,15 +65,16 @@ func _ready() -> void:
 	flake_material.set_shader_parameter("softness", flake_softness)
 	flake_material.set_shader_parameter("arm_blend", flake_arm_blend)
 
+	_shelter = DynamicWeatherShelter.find_for(self)
+	_shelter.add_material(flake_material)
 	_setup_flakes()
 	_create_veil()
-	print("✅ Snow system ready.")
 
 
-## Called by WeatherManager. coverage: 0 = no snow, 1 = blizzard.
+## Called by DynamicWeather. coverage: 0 = no snow, 1 = blizzard.
 func set_snow(coverage: float, wind_strength: float = 0.0) -> void:
 	_target_coverage = clampf(coverage, 0.0, 1.0)
-	_wind = clampf(wind_strength, -1.0, 1.0)
+	_wind = clampf(wind_strength, 0.0, 1.0)
 
 
 ## How hard it is snowing right now, from 0 to 1.
@@ -87,7 +91,6 @@ func _process(delta: float) -> void:
 	var snowing: bool = _current_coverage > 0.01
 	if emitting != snowing:
 		emitting = snowing
-		print("❄️ Snow started" if snowing else "❄️ Snow stopped")
 	_veil.visible = _current_coverage > 0.02
 	if not snowing:
 		return
@@ -100,10 +103,14 @@ func _process(delta: float) -> void:
 	ahead.y = 0.0
 	global_position = centre.global_position + ahead.normalized() * AREA.z * 0.5 + Vector3(0.0, 1.5, 0.0)
 
+	if stop_at_roofs:
+		_shelter.keep_up_to_date()
+	flake_material.set_shader_parameter("use_shelter_map", stop_at_roofs)
+
 	# Heavier snow is blown along faster, in slow gusts
 	var angle: float = deg_to_rad(_sky.cloud_wind_angle if _sky and "cloud_wind_angle" in _sky else 45.0)
 	var gust: float = 0.7 + 0.35 * sin(_time * 0.45) + 0.2 * sin(_time * 1.3 + 2.0)
-	var speed: float = blizzard_wind * _current_coverage * _current_coverage * gust * maxf(absf(_wind), 0.4)
+	var speed: float = blizzard_wind * _current_coverage * _current_coverage * gust * lerpf(0.35, 1.1, _wind)
 	var wind := Vector3(cos(angle), 0.0, sin(angle)) * speed
 	var velocity: Vector3 = wind + Vector3.DOWN * 1.5
 	var falling := process_material as ParticleProcessMaterial

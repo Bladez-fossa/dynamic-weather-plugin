@@ -113,12 +113,38 @@ vec2 storm_top_direction() {
 	return vec2(storm_cloud_wind.x * 0.34 - storm_cloud_wind.y * 0.94, storm_cloud_wind.x * 0.94 + storm_cloud_wind.y * 0.34);
 }
 
+// Beyond this distance (metres) the thin layers turn into flat pictures. There they are
+// only a pixel or two thick, too thin to find with steps.
+const float SHEETS_FLAT_FROM = 6000.0;
+const float SHEETS_FLAT_AT = 10000.0;
+
+// How thick the thin layers are here, 0 to 1. "map" is the big map of the sky.
+float stratus_amount(float map) {
+	return remap01(map, mix(0.80, -0.15, stratus_weight), mix(1.20, 0.35, stratus_weight));
+}
+
+float stratocumulus_amount(vec2 ground, float map, float lod, out vec2 turned) {
+	float with_wind = dot(ground, cloud_wind_direction);
+	float across = dot(ground, vec2(-cloud_wind_direction.y, cloud_wind_direction.x));
+	// While the layer forms, only its broad shapes show: soft patches instead of crumbs
+	lod = max(lod, 4.5 * (1.0 - smoothstep(0.15, 0.75, stratocumulus_weight)));
+	// Bend the rolls a little, or they would look like corduroy
+	with_wind += (map - 0.5) * 2000.0;
+	float rolls = textureLod(cloud_coverage_noise, vec2(with_wind / 4000.0, across / 8500.0) + 0.23, lod).r;
+	// Turned at an odd angle, so the pattern doesn't repeat in visible rows
+	turned = vec2(across * 0.85 - with_wind * 0.53, across * 0.53 + with_wind * 0.85);
+	float lumps = textureLod(cloud_coverage_noise, turned / vec2(3100.0, 2700.0) + map * 0.35, lod).r;
+	return remap01(rolls * 0.52 + lumps * 0.48 + (map - 0.5) * 0.25,
+			mix(0.80, 0.15, stratocumulus_weight), mix(1.05, 0.62, stratocumulus_weight));
+}
+
 // How much room there is for cloud here, before the billows are carved out.
 // This is what makes each cloud type different: x = fill, y = thickness of the cloud.
 // h is the height inside the cloud layer: 0 = lowest base, 1 = highest top.
-vec2 cloud_envelope(vec2 ground, float h) {
+vec2 cloud_envelope(vec2 ground, float h, float lod, float nearby, out bool below_sheet) {
+	below_sheet = false;
 	// A map of the sky seen from above
-	float map = textureLod(cloud_coverage_noise, ground / cloud_coverage_size, 0.0).r;
+	float map = textureLod(cloud_coverage_noise, ground / cloud_coverage_size, lod).r;
 	vec2 result = vec2(0.0, 1.0);
 
 	// A storm swallows the small clouds around it, so it never cuts through them
@@ -132,33 +158,30 @@ vec2 cloud_envelope(vec2 ground, float h) {
 	}
 
 	// Cumulus: flat base, rounded top. The middle of a heap grows taller than its edge.
-	float amount = remap01(map, mix(0.72, 0.28, cumulus_weight), mix(0.98, 0.72, cumulus_weight));
-	amount *= smoothstep(0.0, 0.05, cumulus_weight) * room;
+	float amount = remap01(map, mix(0.70, 0.24, cumulus_weight), mix(0.98, 0.70, cumulus_weight));
+	amount = max(amount - lod * 0.03, 0.0) * smoothstep(0.0, 0.05, cumulus_weight) * room;
 	float top = mix(0.35, 0.90, amount);
 	float fill = smoothstep(0.12, 0.18, h) * (1.0 - smoothstep(mix(0.12, top, 0.4), top, h));
-	fill *= mix(0.55, 0.85, amount) * step(0.001, amount);
-	result = vec2(fill, 1.0);
+	// Let it fade out at the edges. A cloud that is just forming is nothing but edge, so
+	// it starts as thin mist and thickens, instead of popping up as a hard white dot.
+	fill *= mix(0.55, 0.85, amount) * smoothstep(0.03, 0.24, amount);
+	float body = smoothstep(0.06, 0.42, amount) * smoothstep(0.0, 0.25, cumulus_weight);
+	result = vec2(fill, mix(0.05, 1.0, body));
 
 	// Stratus: thin, low and smooth. Holes open up as it clears.
-	if (stratus_weight > 0.01) {
-		amount = remap01(map, mix(0.80, -0.15, stratus_weight), mix(1.20, 0.35, stratus_weight));
-		fill = smoothstep(0.0, 0.04, h) * (1.0 - smoothstep(0.08, 0.24, h)) * amount * 1.25 * room;
+	if (nearby > 0.0 && stratus_weight > 0.01 && h < 0.24) {
+		amount = stratus_amount(map);
+		fill = smoothstep(0.0, 0.04, h) * (1.0 - smoothstep(0.08, 0.24, h)) * amount * 1.25 * room * nearby;
+		below_sheet = amount > 0.30;     // thinner than this never becomes visible
 		result = fill > result.x ? vec2(fill, 0.7) : result;
 	}
 
 	// Stratocumulus: rolls across the wind, broken into lumps. Thicker in the middle of
 	// each lump, thin at its edges, so light shines through between them.
-	if (stratocumulus_weight > 0.01) {
-		float with_wind = dot(ground, cloud_wind_direction);
-		float across = dot(ground, vec2(-cloud_wind_direction.y, cloud_wind_direction.x));
-		// Bend the rolls a little, or they would look like corduroy
-		with_wind += (map - 0.5) * 2000.0;
-		float rolls = textureLod(cloud_coverage_noise, vec2(with_wind / 4000.0, across / 8500.0) + 0.23, 0.0).r;
-		// Turned at an odd angle, so the pattern doesn't repeat in visible rows
-		vec2 turned = vec2(across * 0.85 - with_wind * 0.53, across * 0.53 + with_wind * 0.85);
-		float lumps = textureLod(cloud_coverage_noise, turned / vec2(3100.0, 2700.0) + map * 0.35, 0.0).r;
-		amount = remap01(rolls * 0.52 + lumps * 0.48 + (map - 0.5) * 0.25,
-				mix(0.80, 0.15, stratocumulus_weight), mix(1.05, 0.62, stratocumulus_weight));
+	if (nearby > 0.0 && stratocumulus_weight > 0.01 && h < 0.33) {
+		vec2 turned;
+		amount = stratocumulus_amount(ground, map, 0.0, turned);
+		below_sheet = below_sheet || amount > 0.0;
 		float low = 0.0;
 		if (cloud_fine_detail) {
 			// Break the big lumps up into smaller ones that also hang down unevenly
@@ -168,8 +191,8 @@ vec2 cloud_envelope(vec2 ground, float h) {
 		}
 		float top = mix(0.09, 0.32, amount);
 		fill = smoothstep(0.015 + low, 0.055 + low, h) * (1.0 - smoothstep(top * 0.55, top, h));
-		fill *= mix(0.45, 0.95, amount) * smoothstep(0.0, 0.12, amount) * room;
-		result = fill > result.x ? vec2(fill, 0.9) : result;
+		fill *= mix(0.45, 0.95, amount) * smoothstep(0.0, 0.12, amount) * room * nearby;
+		result = fill > result.x ? vec2(fill, 0.9 * mix(0.10, 1.0, smoothstep(0.0, 0.30, amount) * smoothstep(0.05, 0.50, stratocumulus_weight))) : result;
 	}
 
 	// Nimbostratus: deep and solid, with a slightly uneven base
@@ -183,9 +206,13 @@ vec2 cloud_envelope(vec2 ground, float h) {
 }
 
 // How much cloud is at this point: 0 = clear air, 1 = solid.
-float cloud_density_at(vec3 p, float h, float lod, bool detailed) {
+// "gap" is 0 at the cloud and 1 or more in clear air, so the march knows how
+// carefully it has to go.
+float cloud_density_at(vec3 p, float h, float lod, float nearby, bool detailed, out float gap) {
 	vec2 ground = p.xz + cloud_wind_offset;
-	vec2 envelope = cloud_envelope(ground, h);
+	bool below_sheet;
+	vec2 envelope = cloud_envelope(ground, h, lod, nearby, below_sheet);
+	gap = below_sheet ? 1.0 : 2.0;     // 2 = nothing thin above or below either
 	if (envelope.x < 0.01) {
 		return 0.0;
 	}
@@ -193,6 +220,9 @@ float cloud_density_at(vec3 p, float h, float lod, bool detailed) {
 	// Carve the billows
 	vec3 q = vec3(ground.x, p.y, ground.y);
 	float shape = textureLod(cloud_shape_noise, q / cloud_shape_size, lod).r;
+	// Far away the billows are smaller than a pixel. Flatten them, or they turn to dots.
+	shape = mix(shape, 0.62, clamp(lod * 0.42 - 0.25, 0.0, 0.75));
+	gap = max(1.0 - envelope.x - shape, 0.0);
 	float density = remap01(shape, 1.0 - envelope.x, 1.0);
 	if (density <= 0.0) {
 		return 0.0;
@@ -219,22 +249,63 @@ float phase(float cos_angle, float g) {
 }
 
 // How much cloud the light passes through before it reaches this point.
-float shadow_depth(vec3 p, float h, vec3 to_light, float lod) {
+float shadow_depth(vec3 p, float h, vec3 to_light, float lod, float nearby) {
 	// Short first steps catch the shadows between small lumps
 	float reach = cloud_thickness * (cloud_fine_detail ? 0.024 : 0.05);
 	float travelled = 0.0;
 	float depth = 0.0;
+	float unused;
 	for (int i = 0; i < cloud_light_steps; i++) {
 		float middle = travelled + reach * 0.5;
 		float light_h = h + to_light.y * middle / cloud_thickness;
 		if (light_h > 1.0) {
 			break;
 		}
-		depth += cloud_density_at(p + to_light * middle, light_h, lod + 1.0, false) * reach;
+		depth += cloud_density_at(p + to_light * middle, light_h, lod + 1.0, nearby, false, unused) * reach;
 		travelled += reach;
 		reach *= 2.0;
 	}
 	return depth * cloud_density * cloud_shadow_strength * (cloud_fine_detail ? 1.45 : 1.0);
+}
+
+// Stratus and stratocumulus far away, as a flat picture. The noise is read at the size
+// a pixel has out there, so it stays smooth all the way to the horizon.
+float sheet_amount(vec2 ground, float footprint) {
+	float map = textureLod(cloud_coverage_noise, ground / cloud_coverage_size, log2(max(footprint / 27.0, 1.0))).r;
+	float amount = 0.0;
+	if (stratus_weight > 0.01) {
+		amount = stratus_amount(map) * 0.8;
+	}
+	if (stratocumulus_weight > 0.01) {
+		vec2 unused;
+		float lumps = stratocumulus_amount(ground, map, log2(max(footprint / 7.0, 1.0)), unused);
+		amount = max(amount, lumps * smoothstep(0.0, 0.12, lumps));
+	}
+	return amount;
+}
+
+vec4 get_far_sheets(vec3 ray_dir, vec3 camera, float base, CloudLight light, out float t) {
+	t = distance_to_height(ray_dir.y, base + cloud_thickness * 0.12);
+	float strength = smoothstep(SHEETS_FLAT_FROM, SHEETS_FLAT_AT, t);
+	if (strength <= 0.0 || t > cloud_max_distance || max(stratus_weight, stratocumulus_weight) < 0.01) {
+		return vec4(0.0);
+	}
+	vec2 ground = camera.xz + ray_dir.xz * t + cloud_wind_offset;
+	// A pixel covers a long, narrow strip of the layer. Take something in between.
+	float footprint = t * 0.0035 / sqrt(max(ray_dir.y, 0.02));
+	float amount = sheet_amount(ground, footprint);
+	if (storm_cloud_strength > 0.01) {
+		float away = length(camera.xz + ray_dir.xz * t - storm_cloud_position) / storm_cloud_radius;
+		amount *= mix(1.0, smoothstep(2.0, 3.3, away), storm_cloud_strength);
+	}
+	float towards_light = sheet_amount(ground + light.direction.xz * 420.0, footprint);
+	float shade = exp(-(amount * 0.9 + towards_light * 1.1));
+	vec3 color = light.color * (0.12 + 0.62 * shade) + light.sky * 0.62;
+	color += vec3(0.75, 0.85, 1.0) * lightning_flash * 0.4;
+	// The lower the view, the more cloud it passes through
+	float opacity = 1.0 - exp(-amount * amount * 5.0 / max(ray_dir.y * 2.0, 0.12));
+	opacity *= strength;
+	return vec4(color * opacity, opacity);
 }
 
 // Returns the cloud colour (already multiplied by its opacity) and the opacity, and
@@ -258,8 +329,17 @@ vec4 march_clouds(vec3 ray_dir, vec3 camera, vec2 pixel, CloudLight light, int m
 	// Stratus and stratocumulus are thin, so with only those there is less to search
 	float tallest = max(cumulus_weight, nimbo_weight) < 0.01 ? cloud_thickness * 0.34 : cloud_thickness;
 	float end = min(distance_to_height(ray_dir.y, base + tallest), cloud_max_distance);
+	if (max(cumulus_weight, nimbo_weight) < 0.01) {
+		end = min(end, SHEETS_FLAT_AT);    // the rest is flat, see get_far_sheets
+	}
 	if (start >= end) {
-		return haze;
+		float sheets_far;
+		vec4 far_sheets = get_far_sheets(ray_dir, camera, base, light, sheets_far);
+		if (far_sheets.a < 0.001) {
+			return haze * smoothstep(0.10, 0.01, ray_dir.y);
+		}
+		far = sheets_far;
+		return mix(haze, far_sheets, 1.0 - smoothstep(cloud_max_distance * 0.25, cloud_max_distance * 0.85, sheets_far));
 	}
 
 	// Looking straight up is a short trip, so it needs fewer steps
@@ -271,10 +351,13 @@ vec4 march_clouds(vec3 ray_dir, vec3 camera, vec2 pixel, CloudLight light, int m
 	float long_step = (end - start) / float(steps);
 	// Inside a cloud, never step further than the light can reach
 	float short_step = min(long_step * 0.4, cloud_fine_detail ? 14.0 + start * 0.0045 : 20.0 + start * 0.006);
-	float step_size = long_step;
 	// Start each pixel at a slightly different depth, so the steps don't show as bands
 	float jitter = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
-	float t = start + step_size * jitter;
+	float t = start + short_step * jitter;
+	float step_size = 0.0;    // the last step
+	int careful = 0;          // how many more short steps to take
+	bool sheets = max(stratus_weight, stratocumulus_weight) > 0.01;
+	float unused;
 	float curve = (1.0 - ray_dir.y * ray_dir.y) / (2.0 * PLANET_RADIUS);
 
 	float cos_angle = dot(ray_dir, light.direction);
@@ -286,7 +369,6 @@ vec4 march_clouds(vec3 ray_dir, vec3 camera, vec2 pixel, CloudLight light, int m
 	vec3 color = vec3(0.0);
 	float distance_sum = 0.0;
 	float transmittance = 1.0;   // how much of the sky behind still shows through
-	int empty_steps = 0;
 	int cloud_samples = 0;
 	float depth = 0.0;
 
@@ -295,31 +377,35 @@ vec4 march_clouds(vec3 ray_dir, vec3 camera, vec2 pixel, CloudLight light, int m
 		float h = (height - base) / cloud_thickness;
 		vec3 p = vec3(camera.x + ray_dir.x * t, base + camera.y + h * cloud_thickness, camera.z + ray_dir.z * t);
 		float lod = clamp(log2(t / 6000.0), 0.0, 3.0);
+		float nearby = 1.0 - smoothstep(SHEETS_FLAT_FROM, SHEETS_FLAT_AT, t);
 
-		float density = cloud_density_at(p, h, lod, true);
-		if (density > 0.0 && step_size == long_step) {
-			// Just hit a cloud. Go back and walk in slowly, so its edge comes out smooth.
+		float gap;
+		float density = cloud_density_at(p, h, lod, nearby, true, gap);
+		if (density > 0.0 && step_size > short_step * 1.5) {
+			// Walked into a cloud with a big step. Go back and find its edge with small ones.
+			t -= step_size - short_step * (0.5 + jitter);
+			careful = int(step_size / short_step) + 1;
 			step_size = short_step;
-			t -= long_step - short_step * (0.5 + jitter);
-			empty_steps = 0;
 			continue;
 		}
 		if (density > 0.0) {
-			empty_steps = 0;
+			// Thin mist hardly shows, so don't spend as much on it
+			float solid = clamp(density * 9.0, 0.0, 1.0);
+			step_size = short_step * mix(1.9, 1.0, solid);
 			float absorbed = 1.0 - exp(-density * cloud_density * step_size);
 
 			// Direct light, plus light that has bounced around inside the cloud
 			// Shadows change slowly along the ray, so work them out for every other step
-			if (cloud_samples % 2 == 0) {
+			if (cloud_samples % (solid < 0.35 ? 4 : 2) == 0) {
 				if (closed > 0.99) {
 					// Inside one big layer the shadow mostly depends on the height, so a
 					// single look towards the light is enough to shape the billows
 					float above = cloud_density_at(p + light.direction * 240.0,
-							h + light.direction.y * 240.0 / cloud_thickness, lod + 1.0, false);
+							h + light.direction.y * 240.0 / cloud_thickness, lod + 1.0, nearby, false, unused);
 					depth = (1.0 - h) * cloud_thickness * cloud_density * cloud_shadow_strength
 							* (0.06 + 0.40 * above);
 				} else {
-					depth = shadow_depth(p, h, light.direction, lod);
+					depth = shadow_depth(p, h, light.direction, lod, nearby);
 				}
 			}
 			cloud_samples++;
@@ -337,11 +423,27 @@ vec4 march_clouds(vec3 ray_dir, vec3 camera, vec2 pixel, CloudLight light, int m
 				transmittance = 0.0;
 				break;   // nothing behind this is visible any more
 			}
-		} else if (step_size == short_step && ++empty_steps > 3) {
-			step_size = long_step;   // back in clear air, so hurry on
+		} else {
+			// Hurry through clear air, but slow down near a cloud. Every pixel has to find
+			// the same clouds: if some jump over a thin one, it looks like a checkerboard.
+			float furthest = long_step;
+			if (sheets && nearby > 0.0 && h < 0.34) {
+				// These layers are thin: never drop further than this many metres at once,
+				// or whole rows of pixels step right over them
+				furthest = min(long_step, (gap < 1.5 ? 24.0 : 42.0) / max(ray_dir.y + 2.0 * curve * t, 0.01));
+			}
+			step_size = careful > 0 ? short_step : clamp(gap * 550.0, short_step, max(furthest, short_step));
 		}
+		careful--;
 		t += step_size;
 	}
+
+	// The flat far part of the thin layers goes behind
+	float sheets_far;
+	vec4 far_sheets = get_far_sheets(ray_dir, camera, base, light, sheets_far);
+	color += transmittance * far_sheets.rgb;
+	distance_sum += transmittance * far_sheets.a * sheets_far;
+	transmittance *= 1.0 - far_sheets.a;
 
 	float opacity = 1.0 - transmittance;
 	far = opacity < 0.001 ? 0.0 : distance_sum / opacity;
@@ -349,7 +451,7 @@ vec4 march_clouds(vec3 ray_dir, vec3 camera, vec2 pixel, CloudLight light, int m
 		return haze * smoothstep(0.10, 0.01, ray_dir.y);
 	}
 	// Fade far clouds into the haze instead of cutting them off
-	float fade = 1.0 - smoothstep(cloud_max_distance * 0.35, cloud_max_distance * 0.95, distance_sum / opacity);
+	float fade = 1.0 - smoothstep(cloud_max_distance * 0.25, cloud_max_distance * 0.85, distance_sum / opacity);
 	return mix(haze, vec4(color, opacity), fade);
 }
 

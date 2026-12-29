@@ -1,4 +1,3 @@
-class_name RainController
 extends GPUParticles3D
 ## Rain, from light drizzle to a storm.
 ##
@@ -23,6 +22,11 @@ extends GPUParticles3D
 @export_category("Wind")
 ## How far storm wind pushes the rain over, in degrees. Gusts vary around this.
 @export_range(0.0, 60.0) var storm_slant : float = 16.0
+
+@export_category("Roofs")
+## Keep the rain out from under roofs, bridges and trees. Needs colliders on them.
+## What counts as a roof is set on the SnowAccumulator node: Roof Mask.
+@export var stop_at_roofs : bool = true
 
 @export_category("Splashes")
 ## Splashes per second in the heaviest rain. 0 turns them off.
@@ -60,6 +64,8 @@ var _splash_index: int = 0
 var _splash_debt: float = 0.0
 var _ground_depth: float = 2.0   # how far the ground is below the camera
 
+var _shelter: DynamicWeatherShelter
+var _weather: Node
 var _sun: Node
 var _lightning: Node3D
 var _sky: Node
@@ -69,8 +75,7 @@ var _fall: float = 0.0
 
 func _ready() -> void:
 	player = _find_player()
-	if player:
-		print("✅ Rain: player found – ", player.name)
+	_weather = get_parent()
 	_sun = get_node_or_null("../Sun")
 	_lightning = get_node_or_null("../Lightning")
 	_sky = get_node_or_null("../WorldEnvironment")
@@ -93,12 +98,14 @@ func _ready() -> void:
 	var drift := _drizzle.process_material as ParticleProcessMaterial
 	drift.spread = 10.0   # fine drops wander in the air instead of falling straight
 
+	_shelter = DynamicWeatherShelter.find_for(self)
+	_shelter.add_material(streak_material)
+	_shelter.add_material(_drizzle_material)
 	_create_curtain()
 	_create_splashes()
-	print("✅ Rain system ready.")
 
 
-## Called by WeatherManager. intensity: 0 = dry, 1 = pouring. drizzle_blend: 1 = all drizzle.
+## Called by DynamicWeather. intensity: 0 = dry, 1 = pouring. drizzle_blend: 1 = all drizzle.
 func set_precipitation(intensity: float, drizzle_blend: float = 0.0) -> void:
 	_target_intensity = clampf(intensity, 0.0, 1.0)
 	_target_drizzle = clampf(drizzle_blend, 0.0, 1.0)
@@ -130,16 +137,22 @@ func _process(delta: float) -> void:
 	global_position = centre.global_position + ahead.normalized() * AREA * 0.45 + Vector3(0, HEIGHT, 0)
 	_curtain.global_position = centre.global_position
 
+	if stop_at_roofs:
+		_shelter.keep_up_to_date()
+	streak_material.set_shader_parameter("use_shelter_map", stop_at_roofs)
+	_drizzle_material.set_shader_parameter("use_shelter_map", stop_at_roofs)
+
 	# Wind comes in gusts, stronger in storms
 	var gust: float = 0.75 + 0.35 * sin(_time * 0.7) + 0.2 * sin(_time * 1.9 + 1.3)
 	var angle: float = deg_to_rad(_sky.cloud_wind_angle if _sky and "cloud_wind_angle" in _sky else 45.0)
-	var wind := Vector3(cos(angle), 0.0, sin(angle)) * tan(deg_to_rad(storm_slant)) * gust
+	var strength: float = _weather.CurrentState.WindSpeed if _weather and "CurrentState" in _weather and _weather.CurrentState else 0.9
+	var wind := Vector3(cos(angle), 0.0, sin(angle)) * tan(deg_to_rad(storm_slant)) * gust * lerpf(0.25, 1.1, strength)
 	_aim(self, wind * lerpf(0.25, 1.0, storm))
 	_aim(_drizzle, wind * lerpf(0.9, 1.6, storm))
 
 	# Rain has no colour of its own: it picks up the light around it
 	var daylight: float = _sun.get_base_energy() if _sun and _sun.has_method("get_base_energy") else 1.0
-	var moon: Node = get_node_or_null("../moon")
+	var moon: Node = get_node_or_null("../Moon")
 	var moonlight: float = moon.get_moonlight() if moon and moon.has_method("get_moonlight") else 0.0
 	var light_level: float = lerpf(0.07 + 0.12 * moonlight, lerpf(1.0, 0.72, storm), daylight)
 	if _lightning and _lightning.visible:

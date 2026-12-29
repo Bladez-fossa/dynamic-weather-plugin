@@ -1,4 +1,4 @@
-class_name LightningBolt
+class_name DynamicWeatherBolt
 extends MeshInstance3D
 ## One lightning bolt. Every strike builds a new random path with new branches, so
 ## no two look the same. The ThunderController makes this node and calls strike().

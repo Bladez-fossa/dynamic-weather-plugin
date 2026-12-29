@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="WeatherSeason" format=3 uid="uid://culxdpuxt74og"]
+[gd_resource type="Resource" script_class="DynamicWeatherSeason" format=3 uid="uid://culxdpuxt74og"]
 
 [ext_resource type="Script" uid="uid://bdtbc2cvty4l8" path="res://Dynamic Weather/weather_season.gd" id="1_season"]
 

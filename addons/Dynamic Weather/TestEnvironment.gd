@@ -1,4 +1,3 @@
-class_name TestEnvironment
 extends Node3D
 
 

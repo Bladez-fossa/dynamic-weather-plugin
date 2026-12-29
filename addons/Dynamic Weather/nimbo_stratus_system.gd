@@ -1,5 +1,4 @@
-class_name NimboStratus
-extends BaseCloudController
+extends DynamicWeatherCloudBase
 
 # ── Nimbostratus Behaviour ──────────────────────────────────────────────────────
 @export_category("Nimbostratus Behaviour")
@@ -44,14 +43,8 @@ func _ready() -> void:
 
 	if weather_manager:
 		weather_manager.connect("WeatherUpdated", _on_weather_updated)
-		print("✅ Nimbostratus: connected to WeatherManager")
 	else:
-		push_error("Nimbostratus: WeatherManager not found.")
-
-	if sun_node and sun_node.has_method("apply_cloud_dimming"):
-		print("✅ Nimbostratus: sun node found and ready for dimming.")
-	else:
-		push_warning("Nimbostratus: sun node missing or lacks apply_cloud_dimming.")
+		push_error("Nimbostratus: DynamicWeather not found.")
 
 	_generate_shells()
 	_update_shell_materials(Vector3(0.0, 1.0, 0.0))

@@ -1,4 +1,3 @@
-class_name ThunderController
 extends Node
 
 # ── Audio resources ──────────────────────────────────────────
@@ -45,7 +44,7 @@ signal LightningStruck(where: Vector3, distance: float)
 # ── Internals ────────────────────────────────────────────────
 var _timer: Timer
 var _storm_active: bool = false
-var _bolt: LightningBolt
+var _bolt: DynamicWeatherBolt
 var _far_timer: float = 4.0
 var _reach: float = 1.0          # how much of the flash gets here, less when far away
 var _in_storm_cloud: bool = false
@@ -59,21 +58,20 @@ func _ready() -> void:
 	_timer.timeout.connect(_on_thunder_timeout)
 	add_child(_timer)
 
-	_bolt = LightningBolt.new()
-	_bolt.name = "LightningBolt"
+	_bolt = DynamicWeatherBolt.new()
+	_bolt.name = "DynamicWeatherBolt"
 	_bolt.add_to_group("no_snow")
 	add_child(_bolt)
 	if lightning_light:
 		_light_before = lightning_light.light_energy
 
-	# Automatically find the WeatherManager anywhere in the scene
+	# Automatically find the DynamicWeather anywhere in the scene
 	var weather = _find_weather_manager()
 	if weather:
 		weather.StormStateChanged.connect(_on_storm_state_changed)
-		print("✅ ThunderController auto‑connected to WeatherManager")
 	else:
 		push_warning("ThunderController: No node with 'StormStateChanged' signal found. " +
-					 "Make sure a WeatherManager is present in the scene.")
+					 "Make sure a DynamicWeather is present in the scene.")
 	
 
 
@@ -95,7 +93,7 @@ func _search_node(node: Node) -> Node:
 			return found
 	return null
 
-# ── Signal from WeatherManager ───────────────────────────────
+# ── Signal from DynamicWeather ───────────────────────────────
 func _on_storm_state_changed(active: bool) -> void:
 	_storm_active = active
 	if active:

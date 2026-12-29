@@ -1,4 +1,4 @@
-class_name BaseCloudController
+class_name DynamicWeatherCloudBase
 extends Node3D
 
 # These will be automatically populated – derived classes can use them directly.
@@ -8,27 +8,16 @@ var moon_node : Node3D = null
 var world_env : WorldEnvironment = null
 
 func _ready() -> void:
-	# 1. WeatherManager – find node with "WeatherUpdated" signal
+	# 1. DynamicWeather – find node with "WeatherUpdated" signal
 	weather_manager = _find_node_with_signal("WeatherUpdated")
-	if weather_manager:
-		print("✅ BaseCloudController: connected to WeatherManager")
-	else:
-		push_warning("BaseCloudController: no node with 'WeatherUpdated' found.")
+	if not weather_manager:
+		push_warning("Dynamic Weather: no node with 'WeatherUpdated' found.")
 
 	# 2. Sun – DirectionalLight3D that has get_base_energy()
 	sun_node = _find_sun()
-	if sun_node:
-		print("✅ BaseCloudController: sun node found.")
-	else:
-		push_warning("BaseCloudController: sun node not found.")
 
 	# 3. Moon – try to find a node named "moon" (case-insensitive)
 	moon_node = _find_moon()
-	if moon_node:
-		print("✅ BaseCloudController: moon node found.")
-	else:
-		# Not a warning – moon is optional for many clouds
-		pass
 
 	# 4. WorldEnvironment – try to find existing, or create one
 	world_env = _find_world_environment()
@@ -36,7 +25,6 @@ func _ready() -> void:
 		world_env = WorldEnvironment.new()
 		world_env.name = "WorldEnvironment"
 		add_child(world_env)
-		print("✅ BaseCloudController: created a WorldEnvironment node.")
 
 # ── Auto‑find helpers ─────────────────────────────────────────────────────────
 func _find_node_with_signal(signal_name: String) -> Node:
@@ -78,7 +66,7 @@ func _search_node_with_method(node: Node, method: String) -> Node:
 
 func _find_moon() -> Node3D:
 	# Look for a node named "moon" (common naming)
-	var moon = get_node_or_null("../moon")
+	var moon = get_node_or_null("../Moon")
 	if moon and moon is Node3D:
 		return moon as Node3D
 	# Otherwise, search the whole tree for a node named "moon" (case-insensitive)
@@ -94,6 +82,10 @@ func _find_node_by_name(parent: Node, target_name: String) -> Node:
 	return null
 
 func _find_world_environment() -> WorldEnvironment:
+	# The one that belongs to this weather comes first
+	var own := get_node_or_null("../WorldEnvironment") as WorldEnvironment
+	if own:
+		return own
 	for child in get_tree().root.get_children():
 		var found = _search_node_of_type(child, WorldEnvironment)
 		if found:

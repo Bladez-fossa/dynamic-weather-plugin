@@ -1,8 +1,12 @@
 @tool
-class_name WorldEnv
+class_name DynamicWeatherSky
 extends WorldEnvironment
 @export var weather_manager : Node
 @export var nimbostratus_system : Node 
+
+## If your scene or camera has an environment of its own, put the weather sky in it while
+## the game runs. Its other settings, such as glow and tonemapping, stay as they are.
+@export var use_scene_environment : bool = true
 
 @export_group("Volumetric Clouds")
 ## Raymarched 3D clouds in the sky. Turn off to go back to the old mesh clouds.
@@ -27,6 +31,22 @@ extends WorldEnvironment
 
 ## How fast the big storm cloud boils upwards, in metres per second. 0 = frozen.
 @export_range(0.0, 200.0) var storm_cloud_boil : float = 45.0
+
+## Cameras stretch the sun and moon into eggs near the edge of the screen. This keeps them
+## round. Turn it off for split screen, where every view would need its own correction.
+@export var round_sun_and_moon : bool = true
+
+@export_group("Sunrise and sunset")
+## How strong the colours are: 0 = grey, 1 = natural, 2 = like a postcard.
+@export_range(0.0, 2.0, 0.05) var dusk_vividness : float = 1.15
+## How much every sunrise and sunset differs from the last: golden, orange, red or pink.
+@export_range(0.0, 1.0, 0.05) var dusk_variation : float = 0.7
+## Extra colour in the morning. 0 = the same strength as the evening.
+@export_range(0.0, 1.0, 0.05) var sunrise_boost : float = 0.5
+@export_group("")
+
+## How long clouds take to form or dissolve, in seconds. Too fast looks unnatural.
+@export_range(1.0, 120.0) var cloud_change_time : float = 15.0
 
 @export_group("Night")
 ## How much darker the sky gets at night: 0 = brightest, 1 = black.
@@ -53,6 +73,15 @@ const CLOUD_COVERAGE = preload("Noise/cloud_coverage.res")
 
 var _cloud_offset : Vector2 = Vector2.ZERO
 var _sky_time : float = 0.0
+var _dusk_tint : Color = Color.WHITE
+const LOW_CLOUDS := ["cumulus_weight", "stratus_weight", "stratocumulus_weight", "nimbo_weight"]
+var _low_cloud : String = "cumulus_weight"
+var _low_cloud_age : float = 100.0
+var _was_morning : int = -1
+var _target_clouds : Dictionary = {}     # what the weather asks for
+var _shown_clouds : Dictionary = {}      # what you see, slowly following it
+var _hurry : float = 0.0
+var _wind : float = 1.0      # how much faster or slower the clouds drift in this weather
 
 
 var _storm_spot : Vector3 = Vector3.ZERO
@@ -63,6 +92,9 @@ func _ready() -> void:
 	# Run after the sun and moon have moved, so the sky is never a frame behind them
 	process_priority = 2
 	
+	if use_scene_environment and not Engine.is_editor_hint():
+		_share_sky_with_scene()
+
 	# Force initial shader state
 	environment.sky.sky_material.set_shader_parameter('light_multiplier', 1.0)
 	environment.sky.sky_material.set_shader_parameter('cloud_coverage', 0.0)
@@ -70,6 +102,44 @@ func _ready() -> void:
 	_apply_cloud_mode()
 	if weather_manager and not Engine.is_editor_hint():
 		call_deferred("_connect_weather")
+
+# ── Environments of the game itself ────────────────────────────
+# Godot shows only one environment, usually not ours if the scene has its own. So give
+# that one our sky. Works on copies: the originals come back when the weather goes.
+var _originals : Dictionary = {}     # node -> the environment it had
+
+func _share_sky_with_scene() -> void:
+	for type in ["WorldEnvironment", "Camera3D"]:
+		for node in get_tree().root.find_children("*", type, true, false):
+			_share_sky(node)
+	get_tree().node_added.connect(_on_node_added)
+
+func _exit_tree() -> void:
+	for node in _originals:
+		if is_instance_valid(node):
+			node.environment = _originals[node]
+	_originals.clear()
+
+func _on_node_added(node: Node) -> void:
+	if node is WorldEnvironment or node is Camera3D:
+		_share_sky.call_deferred(node)
+
+func _share_sky(node: Node) -> void:
+	if not is_instance_valid(node) or not node.is_inside_tree() or node is DynamicWeatherSky or _originals.has(node):
+		return
+	if node.environment == null or node.get_viewport().find_world_3d() != get_viewport().find_world_3d():
+		return
+	_originals[node] = node.environment
+	var mixed : Environment = node.environment.duplicate()
+	for setting in ["background_mode", "sky", "sky_custom_fov", "sky_rotation", "background_energy_multiplier",
+			"ambient_light_source", "ambient_light_color", "ambient_light_energy", "ambient_light_sky_contribution",
+			"reflected_light_source", "volumetric_fog_sky_affect"]:
+		mixed.set(setting, environment.get(setting))
+	mixed.fog_sky_affect = 0.0       # or its fog would paint over the clouds
+	if mixed.tonemap_mode == Environment.TONE_MAPPER_LINEAR:
+		mixed.tonemap_mode = environment.tonemap_mode
+	node.environment = mixed
+	print("Dynamic Weather: '%s' now shows the weather sky. Turn off Use Scene Environment on the weather's WorldEnvironment if you don't want that." % node.name)
 
 func _uses_volumetric_clouds() -> bool:
 	return volumetric_clouds and RenderingServer.get_current_rendering_method() == "forward_plus"
@@ -113,16 +183,15 @@ func _apply_cloud_mode() -> void:
 func _connect_weather() -> void:
 	if weather_manager.has_signal("WeatherUpdated"):
 		weather_manager.connect("WeatherUpdated", _on_weather_updated)
-		print("Sky controller connected to weather manager")
-		print("Cloud quality: ", ["Low", "Medium", "High"][cloud_quality])
-	else:
-		print("WeatherUpdated signal not found in WeatherManager")
 
 func _process(delta: float) -> void:
 
-	var sun_dir = $"../Sun".get_global_transform().basis.z; # This is our forward direction pointing towards the sun
-	var moon_basis = $"../moon".get_global_transform().basis;
-	var moon_dir = moon_basis.z; # This is our forward direction pointing towards the moon
+	# Without a sun it is always early afternoon, and without a moon there simply is none
+	var sun := get_node_or_null("../Sun") as Node3D
+	var moon := get_node_or_null("../Moon") as Node3D
+	var sun_dir := sun.global_basis.z if sun else Vector3(0.45, 0.80, 0.39)
+	var moon_basis := moon.global_basis if moon else Basis(Vector3.RIGHT, PI * 0.5)     # below the ground
+	var moon_dir := moon_basis.z
 	# In the editor nothing moves by itself. Skipping the updates stops the editor
 	# from redrawing the sky over and over behind your running game.
 	if Engine.is_editor_hint() and sun_dir.is_equal_approx(_last_sun_dir) and moon_dir.is_equal_approx(_last_moon_dir):
@@ -133,18 +202,31 @@ func _process(delta: float) -> void:
 	_last_moon_dir = moon_dir
 	mat.set_shader_parameter('sun_dir', sun_dir); # Update sky material with sun direction
 	mat.set_shader_parameter('moon_dir', moon_dir); # Update sky material with moon direction
-	if $"../moon".has_method("get_phase_light") and not Engine.is_editor_hint():
-		mat.set_shader_parameter("moon_brightness", $"../moon".get_phase_light())
+	if moon and moon.has_method("get_phase_light") and not Engine.is_editor_hint():
+		mat.set_shader_parameter("moon_brightness", moon.get_phase_light())
 	mat.set_shader_parameter('moon_world_to_object', moon_basis.inverse()); # The world to object matrix is the inverse of the basis (which is object to world)
 
 	if not Engine.is_editor_hint():
+		# Storms dim the soft light, in the game's own environments as well
+		for node in _originals:
+			if is_instance_valid(node) and node.environment:
+				node.environment.ambient_light_energy = environment.ambient_light_energy
 		_sky_time += delta
 		mat.set_shader_parameter("sky_time", _sky_time)
+		_change_clouds(mat, delta)
+		_choose_dusk_colors(mat)
+		if sun and "sun_brightness" in sun:
+			mat.set_shader_parameter("sun_color", sun.sun_color)
+			mat.set_shader_parameter("sun_brightness", sun.sun_brightness)
+		var camera := get_viewport().get_camera_3d()
+		var correct : bool = round_sun_and_moon and camera and not get_viewport().use_xr \
+				and camera.projection == Camera3D.PROJECTION_PERSPECTIVE
+		mat.set_shader_parameter("camera_forward", -camera.global_basis.z.normalized() if correct else Vector3.ZERO)
 
 	if volumetric_clouds and not Engine.is_editor_hint():
 		# Moving the sample point against the wind makes the clouds drift with it
 		mat.set_shader_parameter("cloud_wind_direction", Vector2.from_angle(deg_to_rad(cloud_wind_angle)))
-		_cloud_offset -= Vector2.from_angle(deg_to_rad(cloud_wind_angle)) * cloud_wind_speed * delta
+		_cloud_offset -= Vector2.from_angle(deg_to_rad(cloud_wind_angle)) * cloud_wind_speed * _wind * delta
 		mat.set_shader_parameter("cloud_wind_offset", _cloud_offset)
 		_place_storm_cloud(mat)
 		# Light the clouds up from inside when lightning strikes
@@ -161,7 +243,7 @@ func get_storm_position() -> Vector3:
 
 func _place_storm_cloud(mat: ShaderMaterial) -> void:
 	_storm_spot = Vector3.INF
-	var clouds = get_node_or_null("../CloudOchestrator")
+	var clouds = get_node_or_null("../CloudOrchestrator")
 	var camera := get_viewport().get_camera_3d()
 	if clouds == null or camera == null or not "storm_cloud_strength" in clouds:
 		return
@@ -179,16 +261,105 @@ func _place_storm_cloud(mat: ShaderMaterial) -> void:
 	if clouds.storm_cloud_strength > 0.6:
 		_storm_spot = Vector3(spot.x, 0.0, spot.y)
 
+## Pick new colours for the current sunrise or sunset.
+func new_dusk_colors() -> void:
+	# Mornings are rose, gold or pink, evenings have more dust in the air and burn deeper
+	var moods := [Color(1.10, 0.86, 1.02), Color(1.12, 0.92, 0.84), Color(1.08, 0.78, 1.14)] if _was_morning == 1 \
+			else [Color(1.05, 1.04, 0.72), Color(1.06, 0.92, 0.82), Color(1.12, 0.72, 0.70), Color(1.02, 0.78, 1.20)]
+	var mood : Color = moods.pick_random().lerp(moods.pick_random(), randf() * 0.5)
+	_dusk_tint = Color.WHITE.lerp(mood, dusk_variation)
+
+func _choose_dusk_colors(mat: ShaderMaterial) -> void:
+	# At noon and midnight nobody can see the change
+	var sun := get_node_or_null("../Sun")
+	var time : float = sun.time_of_day if sun and "time_of_day" in sun else 0.75
+	var morning := int(time < 0.5)
+	if morning != _was_morning:
+		_was_morning = morning
+		new_dusk_colors()
+	mat.set_shader_parameter("dusk_tint", Vector3(_dusk_tint.r, _dusk_tint.g, _dusk_tint.b))
+	var boost := sunrise_boost * morning
+	mat.set_shader_parameter("dusk_vividness", dusk_vividness * (1.0 + 0.35 * boost))
+	mat.set_shader_parameter("dusk_depth", boost * 7.0)
+
+## Let the clouds catch up quickly for a few seconds, for example after a cut or a time skip.
+func hurry_clouds(seconds : float = 6.0) -> void:
+	_hurry = seconds
+
+# These all live at the same height. Together they grow through each other: a thin bright
+# layer right across the front of a dark heap. So only the strongest one is shown.
+func _pick_low_cloud(any: bool) -> void:
+	var best := _low_cloud
+	# The new one has to be clearly stronger, or they would keep taking turns
+	var most : float = _target_clouds.get(best, 0.0) + 0.08 if _target_clouds.get(best, 0.0) > 0.02 else 0.0
+	if best == "nimbo_weight" and most > 0.14:
+		return      # still raining
+	for cloud in LOW_CLOUDS:
+		# Rain needs its cloud, so that one goes first
+		var strength : float = _target_clouds.get(cloud, 0.0)
+		if cloud == "nimbo_weight" and strength > (0.06 if _low_cloud == cloud else 0.12):
+			strength += 2.0
+		if cloud != _low_cloud and strength > most and (any or cloud == "nimbo_weight"):
+			best = cloud
+			most = strength
+	if best != _low_cloud:
+		_low_cloud = best
+		_low_cloud_age = 0.0
+
+func _find_cloud_target(cloud: String) -> float:
+	if not cloud in LOW_CLOUDS:
+		return _target_clouds[cloud]
+	if cloud != _low_cloud:
+		return 0.0
+	# Heaps and layers wait until the other has nearly gone. Rain can't wait.
+	if cloud == "cumulus_weight":
+		for other in LOW_CLOUDS:
+			if other != cloud and _shown_clouds.get(other, 0.0) > 0.10:
+				return 0.0
+	elif cloud == "nimbo_weight":
+		# It takes over from the other layers, so the sky never opens up when rain begins
+		return maxf(_target_clouds[cloud], maxf(_target_clouds["cumulus_weight"] * 0.7,
+				maxf(_target_clouds["stratus_weight"], _target_clouds["stratocumulus_weight"])))
+	elif _shown_clouds.get("cumulus_weight", 0.0) > 0.10:
+		return 0.0
+	return _target_clouds[cloud]
+
+# The weather can turn within seconds, but clouds need time to grow and dissolve
+func _change_clouds(mat: ShaderMaterial, delta: float) -> void:
+	var time := cloud_change_time
+	var clouds = get_node_or_null("../CloudOrchestrator")
+	if clouds and "calendar_speed" in clouds:
+		time /= clouds.calendar_speed
+	if _hurry > 0.0:
+		_hurry -= delta
+		time = minf(time, 3.0)
+	# Let each kind stay a while. Rain can always come in, and so can clouds you pick yourself.
+	_low_cloud_age += delta / time
+	_pick_low_cloud(_low_cloud_age > 2.0 or _hurry > 0.0 or _target_clouds.get(_low_cloud, 0.0) < 0.10)
+	for cloud in _target_clouds:
+		var target : float = _find_cloud_target(cloud)
+		if not cloud in _shown_clouds:
+			_shown_clouds[cloud] = target      # the very first weather is just there
+		# Rain clouds close in faster, so it doesn't rain out of a blue sky
+		var speed := 14.0 if cloud == "nimbo_weight" and target > _shown_clouds[cloud] else 3.0
+		var share := 1.0 - exp(-delta * speed / time)
+		_shown_clouds[cloud] = move_toward(lerpf(_shown_clouds[cloud], target, share), target, delta * 0.005)
+		mat.set_shader_parameter(cloud, _shown_clouds[cloud])
+
 func _on_weather_updated(state) -> void:
 	
 	var mat = environment.sky.sky_material
+	_wind = lerpf(0.6, 1.8, state.WindSpeed)
 	mat.set_shader_parameter('cloud_coverage', state.CloudCoverage)
 	mat.set_shader_parameter("cirrus_weight", state.CirrusWeight)
-	mat.set_shader_parameter("cumulus_weight", state.CumulusWeight)
-	mat.set_shader_parameter("stratus_weight", state.StratusWeight)
-	mat.set_shader_parameter("stratocumulus_weight", state.StratocumulusWeight)
-	mat.set_shader_parameter("nimbo_weight", state.NimboWeight)
-	mat.set_shader_parameter("altocumulus_weight", state.AltocumulusWeight)
+	mat.set_shader_parameter("cirrostratus_weight", state.CirrostratusWeight)
+	_target_clouds = {
+		"cumulus_weight": state.CumulusWeight,
+		"stratus_weight": state.StratusWeight,
+		"stratocumulus_weight": state.StratocumulusWeight,
+		"nimbo_weight": state.NimboWeight,
+		"altocumulus_weight": state.AltocumulusWeight,
+	}
 	mat.set_shader_parameter('fog_density',      state.FogDensity)
 	mat.set_shader_parameter('precipitation',    state.Precipitation)
 	mat.set_shader_parameter('light_multiplier', state.LightMultiplier)
@@ -196,8 +367,6 @@ func _on_weather_updated(state) -> void:
 	mat.set_shader_parameter("nimbo_turbulence", state.Precipitation)
 	
 
-	# Pull sun_direction from the actual Sun node, same as _process does
-	var sun_dir = $"../Sun".get_global_transform().basis.z
 	#if nimbostratus_system:
 		#nimbostratus_system.set_weather(state.CloudCoverage, state.Precipitation)
 		#nimbostratus_system.sun_direction = sun_dir

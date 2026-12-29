@@ -5,12 +5,15 @@ extends CanvasLayer
 
 @export var enabled : bool = true
 @export var toggle_key : Key = KEY_F1
+## Print the frame rate and the weather every 5 seconds, to find out what makes it slow.
+@export var write_log : bool = false
 
 const SPEEDS := [1.0, 5.0, 20.0]
 # Name and the precipitation that gives it (see CloudOrchestrator.hold_weather)
 const WEATHER := [["Auto", -1.0], ["Clear", 0.0], ["Fair", 0.3], ["Grey", 0.44], ["Wet", 0.58], ["Storm", 1.0]]
 # Name, the name CloudOrchestrator.hold_clouds uses, and how much of it to show
-const CLOUDS := [["Cirrus", "Cirrus", 0.9], ["Altocumulus", "Altocumulus", 0.6], ["Cumulus", "Cumulus", 0.7],
+const CLOUDS := [["Cirrus", "Cirrus", 0.9], ["Cirrostratus", "Cirrostratus", 0.9],
+		["Altocumulus", "Altocumulus", 0.6], ["Cumulus", "Cumulus", 0.7],
 		["Stratocumulus", "Stratocumulus", 0.85], ["Stratus", "Stratus", 0.75], ["Nimbostratus", "Nimbo", 0.9], ["Cumulonimbus", "Cumulonimbus", 1.0]]
 
 var _seasons : Node
@@ -22,6 +25,7 @@ var _sky : Node
 var _thunder : Node
 
 var _panel : PanelContainer
+var _side_panel : PanelContainer      # time and sun, on the right
 var _status : Label
 var _speed_label : Label
 var _log_timer : float = 0.0
@@ -31,6 +35,7 @@ var _snow_label : Label
 var _season_toggle : CheckButton
 var _season_buttons : Array[Button] = []
 var _weather_buttons : Array[Button] = []
+var _part_buttons : Array[Button] = []
 var _cloud_buttons : Array[Button] = []
 var _time_slider : HSlider
 var _day_slider : HSlider
@@ -47,25 +52,26 @@ func _ready() -> void:
 	layer = 100
 	_weather = get_parent()
 	_seasons = get_node_or_null("../SeasonManager")
-	_clouds = get_node_or_null("../CloudOchestrator")
+	_clouds = get_node_or_null("../CloudOrchestrator")
 	_sun = get_node_or_null("../Sun")
 	_snow = get_node_or_null("../SnowAccumulator")
 	_sky = get_node_or_null("../WorldEnvironment")
 	_thunder = get_node_or_null("../ThunderController")
 	if _seasons == null or _clouds == null or _sun == null:
-		push_warning("Season test panel: SeasonManager, CloudOchestrator or Sun is missing.")
+		push_warning("Season test panel: SeasonManager, CloudOrchestrator or Sun is missing.")
 		queue_free()
 		return
 	_normal_day_length = _sun.day_length
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	_build()
 	_panel.hide()
-	print("Press ", OS.get_keycode_string(toggle_key), " to open the season test panel")
+	_side_panel.hide()
 
 
 func _input(event: InputEvent) -> void:
 	if _panel and event is InputEventKey and event.pressed and not event.echo and event.keycode == toggle_key:
 		_panel.visible = not _panel.visible
+		_side_panel.visible = _panel.visible
 		if _panel.visible:
 			# Games often hide the mouse. Give it back while the panel is open.
 			_mouse_before = Input.mouse_mode
@@ -78,10 +84,11 @@ func _input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if _panel == null:
 		return
-	_write_log(delta)
+	if write_log:
+		_write_log(delta)
 	if not _panel.visible:
 		return
-	var state : WeatherState = _weather.CurrentState
+	var state : DynamicWeatherState = _weather.CurrentState
 	var falling := "dry"
 	if state.SnowIntensity > 0.05 and state.RainIntensity > 0.05:
 		falling = "sleet"
@@ -95,6 +102,7 @@ func _process(delta: float) -> void:
 	_status.text = "%.0f °C, %s    %d FPS" % [state.Temperature, falling, Engine.get_frames_per_second()]
 	_time_label.text = "Time  %02d:%02d    %.0f hours of daylight" % [minutes / 60, minutes % 60, _sun.get_daylight_hours()]
 	_time_slider.set_value_no_signal(_sun.time_of_day)
+	_show_walking_speed()
 	_day_label.text = "Day  %d of %d" % [_seasons.day_of_season + 1, _seasons.days_per_season]
 	_day_slider.set_value_no_signal(_seasons.day_of_season + 1)
 	_day_slider.editable = _seasons.enabled
@@ -113,15 +121,15 @@ func _write_log(delta: float) -> void:
 	_frames += 1
 	if _log_timer < 5.0:
 		return
-	var state : WeatherState = _weather.CurrentState
+	var state : DynamicWeatherState = _weather.CurrentState
 	var viewport := get_viewport().get_viewport_rid()
 	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(viewport)
 	var cpu := RenderingServer.viewport_get_measured_render_time_cpu(viewport) + RenderingServer.get_frame_setup_time_cpu()
 	_speed_label.text = "GPU %.1f ms, CPU %.1f ms" % [gpu, cpu]
-	print("%d FPS | GPU %.1f ms, CPU %.1f ms | %s day %d, %02d:00 | %.0f °C, clouds: cirrus %.1f alto %.1f cumulus %.1f stratocu %.1f stratus %.1f nimbo %.1f | rain %.1f snow %.1f, ground %d%% | storm cloud %s" % [
+	print("%d FPS | GPU %.1f ms, CPU %.1f ms | %s day %d, %02d:00 | %.0f °C, clouds: cirrus %.1f veil %.1f alto %.1f cumulus %.1f stratocu %.1f stratus %.1f nimbo %.1f | rain %.1f snow %.1f, ground %d%% | storm cloud %s" % [
 			roundi(_frames / _log_timer), gpu, cpu,
 			_seasons.get_season_name() if _seasons.enabled else "no season", _seasons.day_of_season + 1, int(_sun.time_of_day * 24.0),
-			state.Temperature, state.CirrusWeight, state.AltocumulusWeight, state.CumulusWeight, state.StratocumulusWeight, state.StratusWeight, state.NimboWeight,
+			state.Temperature, state.CirrusWeight, state.CirrostratusWeight, state.AltocumulusWeight, state.CumulusWeight, state.StratocumulusWeight, state.StratusWeight, state.NimboWeight,
 			state.RainIntensity, state.SnowIntensity, roundi(_snow.accumulation * 100.0) if _snow else 0,
 			"%.0f km" % (_clouds.storm_cloud_distance / 1000.0) if _clouds.storm_cloud_strength > 0.0 else "no"])
 	_log_timer = 0.0
@@ -135,8 +143,22 @@ func _pick_season(index: int) -> void:
 
 func _pick_weather(index: int) -> void:
 	_clouds.hold_weather(WEATHER[index][1])
+	_hurry()
 	for button in _cloud_buttons:
 		button.set_pressed_no_signal(false)
+
+
+# Just after sunrise (-1) or just before sunset (1). They don't exist in an endless day or night.
+func _go_to_horizon(side: float) -> void:
+	_sun.day_night = 0
+	_part_buttons[0].set_pressed_no_signal(true)
+	_seasons.set_time_of_day(0.5 + side * (_sun.get_daylight_hours() / 48.0 - 0.012))
+
+
+# Nobody wants to wait for the clouds while testing
+func _hurry() -> void:
+	if _sky and _sky.has_method("hurry_clouds"):
+		_sky.hurry_clouds()
 
 
 func _bring_storm() -> void:
@@ -152,6 +174,7 @@ func _pick_clouds(_on: bool) -> void:
 		if _cloud_buttons[i].button_pressed:
 			chosen[CLOUDS[i][1]] = CLOUDS[i][2]
 	_clouds.hold_clouds(chosen)
+	_hurry()
 	for i in _weather_buttons.size():
 		_weather_buttons[i].set_pressed_no_signal(chosen.is_empty() and i == 0)
 
@@ -159,18 +182,11 @@ func _pick_clouds(_on: bool) -> void:
 # ── Building the panel ─────────────────────────────────────
 func _build() -> void:
 	_panel = PanelContainer.new()
-	_panel.position = Vector2(12, 12)
-	_panel.custom_minimum_size.x = 330
-	var back := StyleBoxFlat.new()
-	back.bg_color = Color(0.09, 0.10, 0.12, 0.88)
-	back.set_corner_radius_all(6)
-	back.set_content_margin_all(14)
-	_panel.add_theme_stylebox_override("panel", back)
-	add_child(_panel)
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 3)
-	_panel.add_child(box)
+	_side_panel = PanelContainer.new()
+	var box := _make_panel(_panel)
+	var side := _make_panel(_side_panel)
+	_side_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
+	_side_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 
 	_status = _label(box, "")
 	_status.add_theme_font_size_override("font_size", 20)
@@ -191,18 +207,6 @@ func _build() -> void:
 	_day_label = _label(box, "")
 	_day_slider = _slider(box, 1, _seasons.days_per_season, 1)
 	_day_slider.value_changed.connect(func(day: float) -> void: _seasons.day_of_season = int(day) - 1)
-
-	_time_label = _label(box, "")
-	_time_slider = _slider(box, 0.0, 0.999, 0.001)
-	_time_slider.value_changed.connect(func(time: float) -> void: _seasons.set_time_of_day(time))
-
-	_label(box, "Clock speed")
-	var speeds : Array[String] = ["Paused"]
-	for speed in SPEEDS:
-		speeds.append("%dx" % speed)
-	var speed_buttons := _buttons(box, speeds, func(i: int) -> void:
-		_sun.day_length = 1.0e9 if i == 0 else _normal_day_length / SPEEDS[i - 1])
-	speed_buttons[1].set_pressed_no_signal(true)
 
 	_label(box, "Weather")
 	var kinds : Array[String] = []
@@ -230,13 +234,103 @@ func _build() -> void:
 		_label(box, "Cloud quality")
 		var levels : Array[String] = ["Low", "Medium", "High"]
 		_buttons(box, levels, func(i: int) -> void:
-			_sky.cloud_quality = i
-			print("Cloud quality: ", levels[i]))[_sky.cloud_quality].set_pressed_no_signal(true)
+			_sky.cloud_quality = i)[_sky.cloud_quality].set_pressed_no_signal(true)
 
 	if _snow:
 		_snow_label = _label(box, "")
 		_snow_slider = _slider(box, 0.0, 1.0, 0.01)
 		_snow_slider.value_changed.connect(func(amount: float) -> void: _snow.set_accumulation(amount))
+
+	_add_walking_speed(side)
+	_time_label = _label(side, "")
+	_time_slider = _slider(side, 0.0, 0.999, 0.001)
+	_time_slider.value_changed.connect(func(time: float) -> void: _seasons.set_time_of_day(time))
+
+	var parts : Array[String] = ["Day and night", "Always day", "Always night"]
+	_part_buttons = _buttons(side, parts, func(i: int) -> void: _sun.day_night = i)
+	_part_buttons[_sun.day_night].set_pressed_no_signal(true)
+
+	if _sky and _sky.has_method("new_dusk_colors"):
+		var row := HBoxContainer.new()
+		side.add_child(row)
+		_action(row, "Sunrise", func() -> void: _go_to_horizon(-1.0))
+		_action(row, "Sunset", func() -> void: _go_to_horizon(1.0))
+		_action(row, "New colours", func() -> void: _sky.new_dusk_colors())
+		_setting(side, "Strength of the colours", 0.0, 2.0, 0.05, _sky, "dusk_vividness")
+
+	_label(side, "Clock speed")
+	var speeds : Array[String] = ["Paused"]
+	for speed in SPEEDS:
+		speeds.append("%dx" % speed)
+	var speed_buttons := _buttons(side, speeds, func(i: int) -> void:
+		_sun.day_length = 1.0e9 if i == 0 else _normal_day_length / SPEEDS[i - 1])
+	speed_buttons[1].set_pressed_no_signal(true)
+
+	if "sun_brightness" in _sun:
+		_setting(side, "Sun brightness", 0.0, 10.0, 0.1, _sun, "sun_brightness")
+		_setting(side, "Light on the ground", 0.0, 5.0, 0.05, _sun, "sunlight_energy")
+		_label(side, "Sun colour")
+		var picker := ColorPickerButton.new()
+		picker.color = _sun.sun_color
+		picker.edit_alpha = false
+		picker.focus_mode = Control.FOCUS_NONE
+		picker.custom_minimum_size.y = 28
+		picker.color_changed.connect(func(color: Color) -> void: _sun.sun_color = color)
+		side.add_child(picker)
+
+
+# ── Walking speed, only in the demo scene ───────────────────
+const WALKING := {"Walk": 5.0, "Run": 12.0, "Fast": 30.0, "Very fast": 80.0}
+var _player : Node
+var _walk_label : Label
+var _walk_slider : HSlider
+
+func _add_walking_speed(box: Control) -> void:
+	_walk_label = _label(box, "")
+	_walk_slider = _slider(box, 1.0, 100.0, 1.0)
+	_walk_slider.value_changed.connect(func(speed: float) -> void:
+		if is_instance_valid(_player):
+			_player.MOVE_SPEED = speed)
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	for speed_name in WALKING:
+		_action(row, speed_name, func() -> void: _walk_slider.value = WALKING[speed_name])
+	_walk_slider.set_meta(&"row", row)
+
+func _show_walking_speed() -> void:
+	if not is_instance_valid(_player):
+		_player = get_tree().get_first_node_in_group(&"weather_demo_player")
+	# Your own game has its own player, so leave that alone
+	for part in [_walk_label, _walk_slider, _walk_slider.get_meta(&"row")]:
+		part.visible = _player != null
+	if _player:
+		_walk_slider.set_value_no_signal(_player.MOVE_SPEED)
+		_walk_label.text = "Walking speed  %d m/s, twice that with Shift" % roundi(_player.MOVE_SPEED)
+
+
+func _make_panel(panel: PanelContainer) -> VBoxContainer:
+	panel.position = Vector2(12, 12)
+	panel.custom_minimum_size.x = 330
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0.09, 0.10, 0.12, 0.88)
+	back.set_corner_radius_all(6)
+	back.set_content_margin_all(14)
+	panel.add_theme_stylebox_override("panel", back)
+	add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 5)
+	panel.add_child(box)
+	return box
+
+
+# A slider for one property of a node, with its value in the label
+func _setting(box: Control, text: String, from: float, to: float, step: float, node: Node, property: String) -> void:
+	var label := _label(box, "%s  %.2f" % [text, node.get(property)])
+	var slider := _slider(box, from, to, step)
+	slider.set_value_no_signal(node.get(property))
+	slider.value_changed.connect(func(value: float) -> void:
+		node.set(property, value)
+		label.text = "%s  %.2f" % [text, value])
 
 
 func _label(box: Control, text: String) -> Label:

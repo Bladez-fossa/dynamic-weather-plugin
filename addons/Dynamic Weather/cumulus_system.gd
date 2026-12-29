@@ -1,5 +1,4 @@
-class_name CumulusSystem
-extends BaseCloudController
+extends DynamicWeatherCloudBase
 
 # ── Cumulus Behaviour ───────────────────────────────────────────────────────────
 @export_category("Cumulus Behaviour")
@@ -70,9 +69,8 @@ func _ready() -> void:
 
 	if weather_manager:
 		weather_manager.connect("WeatherUpdated", _on_weather_updated)
-		print("✅ Cumulus: connected to WeatherManager")
 	else:
-		push_error("Cumulus: WeatherManager not found. Cumulus clouds won't update.")
+		push_error("Cumulus: DynamicWeather not found. Cumulus clouds won't update.")
 
 func _generate_clouds() -> void:
 	var rng = RandomNumberGenerator.new()

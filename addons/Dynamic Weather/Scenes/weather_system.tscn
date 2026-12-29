@@ -16,14 +16,13 @@
 [ext_resource type="Script" uid="uid://5p6qhkdpp4uh" path="res://Dynamic Weather/skybox_controller.gd" id="10_66gt7"]
 [ext_resource type="Script" uid="uid://bkqyidojiwjml" path="res://Dynamic Weather/sun.gd" id="11_4hp4i"]
 [ext_resource type="Script" uid="uid://crtu2yj6yrtjn" path="res://Dynamic Weather/Scenes/moon.gd" id="11_ss58c"]
-[ext_resource type="PackedScene" uid="uid://ds27r1gew3eih" path="res://Dynamic Weather/Player.tscn" id="12_3wlcq"]
 [ext_resource type="Script" uid="uid://b3p5k15ugsefk" path="res://Dynamic Weather/nimbo_stratus_system.gd" id="13_ei6jb"]
 [ext_resource type="Script" uid="uid://gqrdvw6m4uqe" path="res://Dynamic Weather/stratus_system.gd" id="14_0fn3i"]
 [ext_resource type="Script" uid="uid://dwjcvmng8wh3j" path="res://Dynamic Weather/cumulus_system.gd" id="15_yarg4"]
 [ext_resource type="Script" uid="uid://kfxcsi7wt0qy" path="res://Dynamic Weather/alto_cumulus_system.gd" id="16_w4dbg"]
-[ext_resource type="Script" uid="uid://c5frosgca2krs" path="res://Dynamic Weather/cloud_ochestrator.gd" id="17_756og"]
+[ext_resource type="Script" uid="uid://c5frosgca2krs" path="res://Dynamic Weather/cloud_orchestrator.gd" id="17_756og"]
 [ext_resource type="Shader" uid="uid://n0eo3hsvmr74" path="res://Dynamic Weather/Shaders/rain.gdshader" id="18_0d3sq"]
-[ext_resource type="Script" uid="uid://cxl3vu6gpbb8i" path="res://Dynamic Weather/PrecipitaionSystem.gd" id="19_ed04k"]
+[ext_resource type="Script" uid="uid://cxl3vu6gpbb8i" path="res://Dynamic Weather/precipitation_system.gd" id="19_ed04k"]
 [ext_resource type="Script" uid="uid://dmfo5bnqfbvyh" path="res://Dynamic Weather/storm_overlay.gd" id="20_0rfpv"]
 [ext_resource type="Shader" uid="uid://bc2nygemi1pln" path="res://Dynamic Weather/Shaders/fog_volumee.gdshader" id="21_wbjon"]
 [ext_resource type="Material" uid="uid://dsski4p48kbfj" path="res://Dynamic Weather/snowMaterial.tres" id="22_02cp0"]
@@ -87,12 +86,14 @@ shader_parameter/cloud_coverage_noise = ExtResource("5_hb8ai")
 shader_parameter/sun_dir = Vector3(-0.19051623, 0.9546989, -0.22859022)
 shader_parameter/sun_dir_previous = Vector3(-0.19051623, 0.9546989, -0.22859022)
 shader_parameter/moon_dir = Vector3(0.80112505, 0.59474266, -0.06693076)
+shader_parameter/camera_forward = Vector3(0, 0, 0)
 shader_parameter/sky_time = 0.0
 shader_parameter/sun_zenith_gradient = ExtResource("8_v4bmk")
 shader_parameter/view_zenith_gradient = ExtResource("9_i5xcw")
 shader_parameter/sun_view_gradient = ExtResource("7_how03")
 shader_parameter/sun_radius = 0.0210000009975
 shader_parameter/sun_color = Color(1, 1, 0.45490196, 1)
+shader_parameter/sun_brightness = 2.0
 shader_parameter/moon_radius = 0.05
 shader_parameter/moon_exposure = -0.9999992874999996
 shader_parameter/moon_cubemap = ExtResource("5_wvd6x")
@@ -108,13 +109,17 @@ shader_parameter/fog_density = 0.0
 shader_parameter/precipitation = 0.0
 shader_parameter/light_multiplier = 1.0
 shader_parameter/cirrus_weight = 0.0
+shader_parameter/cirrostratus_weight = 0.0
 shader_parameter/altocumulus_weight = 0.0
 shader_parameter/cirrus_noise = ExtResource("5_uqavo")
 shader_parameter/night_darkness = 0.65
+shader_parameter/dusk_tint = Vector3(1, 1, 1)
+shader_parameter/dusk_vividness = 1.1
+shader_parameter/dusk_depth = 0.0
 
 [sub_resource type="Sky" id="Sky_tctbl"]
 sky_material = SubResource("ShaderMaterial_k4yy0")
-process_mode = 3
+process_mode = 2
 
 [sub_resource type="Environment" id="Environment_hu1ts"]
 background_mode = 2
@@ -130,10 +135,6 @@ volumetric_fog_gi_inject = 0.0
 volumetric_fog_length = 512.0
 volumetric_fog_ambient_inject = 0.2
 volumetric_fog_sky_affect = 0.0
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_esyq8"]
-shading_mode = 2
-albedo_color = Color(0, 0.7490196, 0.003921569, 1)
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_q8qvo"]
 render_priority = 0
@@ -188,6 +189,10 @@ initial_velocity_max = 70.0
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_ss58c"]
 render_priority = 0
 shader = ExtResource("18_0d3sq")
+shader_parameter/use_shelter_map = false
+shader_parameter/shelter_centre = Vector2(0, 0)
+shader_parameter/shelter_cell = 0.75
+shader_parameter/shelter_cells = 64.0
 shader_parameter/drop_opacity = 0.7
 shader_parameter/rain_color = Color(0.72, 0.82, 0.95, 1)
 shader_parameter/light_level = 1.0
@@ -196,7 +201,7 @@ shader_parameter/light_level = 1.0
 material = SubResource("ShaderMaterial_ss58c")
 size = Vector2(0.1, 0.6)
 
-[node name="WeatherManger" type="Node3D" unique_id=1394475500 node_paths=PackedStringArray("_precipitationSystem", "_snowSystem")]
+[node name="WeatherSystem" type="Node3D" unique_id=1394475500 node_paths=PackedStringArray("_precipitationSystem", "_snowSystem")]
 script = ExtResource("1_1yj7u")
 CurrentState = ExtResource("2_ss58c")
 TargetState = ExtResource("3_4tdbr")
@@ -211,14 +216,8 @@ environment = SubResource("Environment_hu1ts")
 script = ExtResource("10_66gt7")
 weather_manager = NodePath("..")
 nimbostratus_system = NodePath("../NimboStratusSystem")
-storm_cloud_boil = null
 
-[node name="Floor" type="CSGBox3D" parent="." unique_id=1004478165]
-use_collision = true
-size = Vector3(1000, 0.1, 1000)
-material = SubResource("StandardMaterial3D_esyq8")
-
-[node name="moon" type="Node3D" parent="." unique_id=669903864]
+[node name="Moon" type="Node3D" parent="." unique_id=669903864]
 transform = Transform3D(0.59384465, -0.07447878, 0.80112505, -0.80382794, -0.011893324, 0.59474266, -0.03476769, -0.9971517, -0.06693076, 1.6033409, 8.70036, 2.7216718)
 script = ExtResource("11_ss58c")
 
@@ -226,17 +225,6 @@ script = ExtResource("11_ss58c")
 transform = Transform3D(0.5861058, -0.7875173, -0.19051617, -0.07617992, -0.28765708, 0.9546957, -0.8066469, -0.54504114, -0.22859842, 0, 3.345, 0)
 light_energy = 16.0
 script = ExtResource("11_4hp4i")
-
-[node name="Player" parent="." unique_id=2079791595 instance=ExtResource("12_3wlcq")]
-
-[node name="TimeLabel" type="CanvasLayer" parent="." unique_id=1886757340]
-
-[node name="TimeLabel" type="Label" parent="TimeLabel" unique_id=364651900]
-visible = false
-offset_right = 40.0
-offset_bottom = 23.0
-theme_override_colors/font_color = Color(1, 0.29803923, 1, 1)
-theme_override_font_sizes/font_size = 18
 
 [node name="NimboStratusSystem" type="Node3D" parent="." unique_id=634312483]
 script = ExtResource("13_ei6jb")
@@ -262,17 +250,17 @@ target_puff_scale = 0.924
 target_gap_sharpness = 0.263
 shape_speed = 1.847
 
-[node name="CloudOchestrator" type="Node3D" parent="." unique_id=1423138923]
+[node name="CloudOrchestrator" type="Node3D" parent="." unique_id=1423138923]
 script = ExtResource("17_756og")
 update_threshold = 0.05
 min_push_interval = 6.0
 
-[node name="stormFog" type="Node3D" parent="." unique_id=173980207]
+[node name="StormFog" type="Node3D" parent="." unique_id=173980207]
 script = ExtResource("20_0rfpv")
 day_fog_color = Color(0.704679, 0.7396804, 0.84122044, 1)
 night_fog_color = Color(0.03, 0.037, 0.055, 1)
 
-[node name="MeshInstance3D" type="MeshInstance3D" parent="stormFog" unique_id=640896152]
+[node name="MeshInstance3D" type="MeshInstance3D" parent="StormFog" unique_id=640896152]
 mesh = SubResource("SphereMesh_idll8")
 
 [node name="Snow" type="GPUParticles3D" parent="." unique_id=963123509]
@@ -315,7 +303,6 @@ script = ExtResource("19_ed04k")
 
 [node name="SeasonManager" type="Node" parent="." unique_id=803415277]
 script = ExtResource("33_seasn")
-enabled = true
 seasons = Array[ExtResource("35_wseas")]([ExtResource("36_spring"), ExtResource("37_summer"), ExtResource("38_autumn"), ExtResource("39_winter")])
 
 [node name="SeasonTestPanel" type="CanvasLayer" parent="." unique_id=1290677341]

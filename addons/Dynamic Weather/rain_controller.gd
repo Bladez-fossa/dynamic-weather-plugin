@@ -1,4 +1,3 @@
-class_name RainAudioController
 extends Node
 ## The sound of rain. Thunder is separate: see the ThunderController.
 
@@ -36,11 +35,10 @@ func _ready() -> void:
 	_make_loop(light_rain_sound)
 	_make_loop(heavy_rain_sound)
 
-	# Automatically find WeatherManager and connect to its WeatherUpdated signal
+	# Automatically find DynamicWeather and connect to its WeatherUpdated signal
 	var weather = _find_weather_manager()
 	if weather and weather.has_signal("WeatherUpdated"):
 		weather.WeatherUpdated.connect(_on_weather_updated)
-		print("✅ RainAudioController auto‑connected to WeatherManager")
 	else:
 		push_warning("RainAudioController: WeatherUpdated signal not found. Rain sounds won't update.")
 

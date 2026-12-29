@@ -1,4 +1,3 @@
-class_name WeatherSeasonManager
 extends Node
 ## Keeps the date and gives every season its own weather and temperature.
 ## Off by default: the weather then works exactly as it does without seasons.
@@ -18,7 +17,7 @@ signal DayPassed(day: int)
 			_apply(true)
 ## The seasons of a year, in order. Click one to change its weather.
 ## Left empty, it uses the four from the "Seasons" folder.
-@export var seasons : Array[WeatherSeason] = []
+@export var seasons : Array[DynamicWeatherSeason] = []
 ## Length of one season, in in-game days. The Sun node sets how long a day is.
 @export_range(1, 365) var days_per_season : int = 7
 ## The last days of a season slowly turn into the next one.
@@ -54,9 +53,9 @@ var _last_time : float = 0.5
 func _ready() -> void:
 	_weather = get_parent()
 	_sun = get_node_or_null("../Sun")
-	_clouds = get_node_or_null("../CloudOchestrator")
+	_clouds = get_node_or_null("../CloudOrchestrator")
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_noise.seed = 7
+	_noise.seed = _clouds.current_seed if _clouds and "current_seed" in _clouds else 7
 	_noise.frequency = 0.45      # warm and cold spells last a day or two
 	if seasons.is_empty():
 		var folder : String = get_script().resource_path.get_base_dir()
@@ -65,7 +64,7 @@ func _ready() -> void:
 	if not seasons.is_empty():
 		current_season = posmod(start_season, seasons.size())
 	_last_time = get_time_of_day()
-	# Wait until the WeatherManager has set its own starting weather
+	# Wait until the DynamicWeather has set its own starting weather
 	_apply.call_deferred(true)
 
 
@@ -120,7 +119,7 @@ func set_time_of_day(time: float) -> void:
 
 
 ## The weather of today, including the slow change into the next season.
-func get_today() -> WeatherSeason:
+func get_today() -> DynamicWeatherSeason:
 	var now := seasons[current_season]
 	var next := seasons[(current_season + 1) % seasons.size()]
 	var blend_days := minf(transition_days, days_per_season)
@@ -147,7 +146,7 @@ func _next_day() -> void:
 func _apply(right_now: bool) -> void:
 	if _clouds == null or not _clouds.has_method("set_season"):
 		return
-	var today : WeatherSeason = get_today() if enabled and not seasons.is_empty() else null
+	var today : DynamicWeatherSeason = get_today() if enabled and not seasons.is_empty() else null
 	if today:
 		temperature = _find_temperature(today)
 	if _sun and _sun.has_method("set_path"):
@@ -162,14 +161,16 @@ func _apply(right_now: bool) -> void:
 	_clouds.set_season(today, temperature, right_now)
 
 
-func _find_temperature(today: WeatherSeason) -> float:
+func _find_temperature(today: DynamicWeatherSeason) -> float:
 	var time := get_time_of_day()
+	# Where it is always day, it also stays as warm as by day
+	var sky_time : float = _sun.get_temperature_time() if _sun and _sun.has_method("get_temperature_time") else time
 	var middle := (today.day_temperature + today.night_temperature) * 0.5
 	var swing := (today.day_temperature - today.night_temperature) * 0.5
 	# Clouds keep the sun out by day and the warmth in at night
 	if _weather and "CurrentState" in _weather and _weather.CurrentState:
 		swing *= 1.0 - 0.6 * _weather.CurrentState.get_cloud_shade()
 	# Warmest in the early afternoon, coldest before sunrise
-	var result := middle + swing * cos((time - 0.6) * TAU)
+	var result := middle + swing * cos((sky_time - 0.6) * TAU)
 	var date : float = (year * seasons.size() + current_season) * days_per_season + day_of_season + time
 	return result + _noise.get_noise_1d(date) * today.temperature_variation

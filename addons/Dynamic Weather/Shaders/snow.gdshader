@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, unshaded, cull_disabled, fog_disabled, shadows_disabled;
 
+#include "shelter.gdshaderinc"
+
 uniform vec4 snow_color : source_color = vec4(0.92, 0.96, 1.0, 1.0);
 uniform float softness : hint_range(0.0, 1.0) = 0.45;
 uniform float arm_blend : hint_range(0.0, 1.0) = 0.5;
@@ -23,6 +25,11 @@ void vertex() {
 
 	// Appear and melt away gently. INSTANCE_CUSTOM.y is the flake's age, 0 to 1.
 	fade *= smoothstep(0.0, 0.12, INSTANCE_CUSTOM.y) * smoothstep(1.0, 0.85, INSTANCE_CUSTOM.y);
+
+	if (is_under_roof(centre - vec3(0.0, size * 0.5, 0.0))) {
+		fade = 0.0;
+		grow = 0.0;
+	}
 
 	// The star shape is only visible close up
 	star_amount = arm_blend * smoothstep(5.0, 1.5, distance_away);
