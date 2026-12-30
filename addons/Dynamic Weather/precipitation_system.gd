@@ -8,9 +8,13 @@ extends GPUParticles3D
 ##   splashes      where drops hit the ground, roofs or anything else with a collider
 
 @export_category("Rain Appearance")
+## Colour of heavy rain.
 @export var rain_color_heavy : Color = Color(0.72, 0.82, 0.95)
+## Colour of light rain.
 @export var rain_color_light : Color = Color(0.88, 0.92, 0.98)
+## How visible heavy rain is.
 @export_range(0.0, 1.0) var opacity_heavy : float = 0.6
+## How visible light rain is.
 @export_range(0.0, 1.0) var opacity_light : float = 0.55
 
 @export_category("Rain Amount")

@@ -193,12 +193,11 @@ _precipitationSystem = NodePath("Rain")
 _snowSystem = NodePath("Snow")
 stormPrecipWeight = 0.6
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1588244095 node_paths=PackedStringArray("weather_manager", "nimbostratus_system")]
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1588244095 node_paths=PackedStringArray("weather_manager")]
 process_priority = 2
 environment = SubResource("Environment_hu1ts")
 script = ExtResource("10_66gt7")
 weather_manager = NodePath("..")
-nimbostratus_system = NodePath("../NimboStratusSystem")
 
 [node name="Moon" type="Node3D" parent="." unique_id=669903864]
 transform = Transform3D(0.59384465, -0.07447878, 0.80112505, -0.80382794, -0.011893324, 0.59474266, -0.03476769, -0.9971517, -0.06693076, 1.6033409, 8.70036, 2.7216718)
@@ -223,14 +222,9 @@ cloud_height = 400.0
 
 [node name="AltoCumulusSystem" type="Node3D" parent="." unique_id=74886571]
 script = ExtResource("16_w4dbg")
-gap_sharpness = 0.5
-clump_strength = 0.3
-wind_speed = 7.0
 min_coverage_threshold = 0.0
 max_coverage_threshold = 0.0
 coverage_smoothness = 0.2
-target_puff_scale = 0.924
-target_gap_sharpness = 0.263
 shape_speed = 1.847
 
 [node name="CloudOrchestrator" type="Node3D" parent="." unique_id=1423138923]

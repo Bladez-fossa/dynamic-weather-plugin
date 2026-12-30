@@ -4,6 +4,7 @@ extends Resource
 ## Edit them, or make your own: New Resource > DynamicWeatherSeason, then add it to the
 ## list on the SeasonManager node. A year can have any number of seasons.
 
+## The name you use in set_season_by_name().
 @export var season_name : String = "Season"
 
 ## How long the sun is up, in hours. Longer days also bring a higher sun.

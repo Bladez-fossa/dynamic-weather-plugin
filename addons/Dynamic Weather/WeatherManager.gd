@@ -9,10 +9,15 @@ signal WeatherTransitionStarted(target_state: DynamicWeatherState)
 signal WeatherTransitionCompleted(final_state: DynamicWeatherState)
 signal WeatherUpdated(current_state: DynamicWeatherState)
 
+## The weather the game starts with.
 @export var CurrentState: DynamicWeatherState
+## The first weather it changes to. After that the CloudOrchestrator takes over.
 @export var TargetState: DynamicWeatherState
+## How long one weather takes to fade into the next, in seconds.
 @export var TransitionDuration: float = 5.0
+## The node that makes the rain. Set for you.
 @export var _precipitationSystem: Node
+## The node that makes the falling snow. Set for you.
 @export var _snowSystem: Node
 
 ## At or above this temperature (°C) everything falls as rain.
@@ -20,7 +25,9 @@ signal WeatherUpdated(current_state: DynamicWeatherState)
 ## At or below this temperature (°C) everything falls as snow.
 ## In between you get a mix of rain and snow.
 @export var snowFullTemp: float = -1.0
+## How heavy the weather has to be before it counts as a storm, from 0 to 1. Lower = thunder in lighter rain.
 @export var stormPrecipWeight: float = 0.65
+## How thick the rain clouds have to be before it counts as a storm, from 0 to 1. A storm needs both.
 @export var stormNimboWeight: float = 0.70
 
 # Throttle WeatherUpdated — cloud controllers lerp internally, so they don't

@@ -36,11 +36,13 @@ signal AccumulationChanged(amount: float)
 @export_range(0.0, 1.0) var start_amount : float = 0.0
 
 @export_group("Look")
+## Colour of the snow on the ground.
 @export var snow_color : Color = Color(0.90, 0.93, 0.98)
 ## Steepest surface snow stays on: 0 = even walls, 1 = only flat ground.
 @export_range(0.0, 1.0) var slope_limit : float = 0.55
 ## Size of the patches while the ground is half covered, in metres.
 @export var patch_size : float = 14.0
+## How much the snow glitters in the sun. 0 = not.
 @export_range(0.0, 1.0) var sparkle : float = 0.35
 
 @export_group("Shelter")

@@ -5,6 +5,7 @@ extends GPUParticles3D
 ## by the SnowAccumulator node, which can be switched off separately.
 
 @export_category("Snow Appearance")
+## Colour of the flakes.
 @export var snow_base_color : Color = Color(0.92, 0.96, 1.0, 1.0)
 ## 0 = crisp flakes, 1 = soft blobs.
 @export_range(0.0, 1.0) var flake_softness : float = 0.45

@@ -2,22 +2,22 @@ extends DynamicWeatherCloudBase
 
 # ── Stratus Behaviour ─────────────────────────────────────────────────────────
 @export_category("Stratus Behaviour")
-## Speed at which cloud coverage transitions to target. Higher = faster.
+## How fast these clouds appear and disappear. Higher = faster.
 @export var coverage_speed : float = 1.5
-## Speed at which precipitation intensity transitions. Higher = faster.
+## How fast they darken when the weather gets worse. Higher = faster.
 @export var precip_speed : float = 2.0
 
 # ── Stratus Appearance ────────────────────────────────────────────────────────
 @export_category("Stratus Appearance")
-## How quickly clouds appear/disappear when coverage changes. Higher = slower fade.
+## How gradually they fill the sky. Higher = more gradual.
 @export var coverage_fade_range : float = 0.7
-## Sharpness of cloud edges. Higher = softer.
+## How soft the edges are. Higher = softer.
 @export var edge_softness : float = 0.20
-## How much precipitation darkens the clouds. Higher = darker storm clouds.
+## How dark they get in bad weather. Higher = darker.
 @export var storm_darkness : float = 0.75
-## Brightness of the sun highlight on cloud tops. Higher = brighter.
+## Brightness of the sunlight on them.
 @export var light_brightness : float = 0.10
-## How much the cloud underside erodes (ragged edges). Higher = more erosion.
+## How ragged the underside is. Higher = more ragged.
 @export var bottom_erosion : float = 0.15
 
 # ── Internal state ────────────────────────────────────────────────────────────
@@ -32,8 +32,6 @@ var _shells : Array[MeshInstance3D] = []
 var _camera : Camera3D
 var _shells_are_visible: bool = false
 
-# Dirty flag – push static appearance uniforms only when the inspector changes them
-var _appearance_dirty : bool = true
 
 # Cache sun / moon to avoid duplicate computation
 var _sun_direction : Vector3 = Vector3(0.0, 1.0, 0.0)
@@ -130,18 +128,12 @@ func _update_materials() -> void:
 		mat.set_shader_parameter("precipitation",    _precipitation)
 		mat.set_shader_parameter("light_multiplier", _light_multiplier)
 
-		# Appearance uniforms – only push when dirty (inspector changes)
-		if _appearance_dirty:
-			mat.set_shader_parameter("coverage_fade_range", coverage_fade_range)
-			mat.set_shader_parameter("edge_softness",       edge_softness)
-			mat.set_shader_parameter("storm_darkness",      storm_darkness)
-			mat.set_shader_parameter("light_brightness",    light_brightness)
-			mat.set_shader_parameter("bottom_erosion",      bottom_erosion)
+		mat.set_shader_parameter("coverage_fade_range", coverage_fade_range)
+		mat.set_shader_parameter("edge_softness",       edge_softness)
+		mat.set_shader_parameter("storm_darkness",      storm_darkness)
+		mat.set_shader_parameter("light_brightness",    light_brightness)
+		mat.set_shader_parameter("bottom_erosion",      bottom_erosion)
 
-	_appearance_dirty = false
-
-func _validate_property(_property: Dictionary) -> void:
-	_appearance_dirty = true
 
 func _set_shells_visible(state: bool) -> void:
 	for shell in _shells:

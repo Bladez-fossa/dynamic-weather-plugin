@@ -1,39 +1,45 @@
 extends DynamicWeatherCloudBase
 
+## How fast these clouds appear and disappear. Higher = faster.
 @export var coverage_speed: float = 1.2
+## How fast they darken when the weather gets worse. Higher = faster.
 @export var precip_speed: float = 2.0
 
-@export_group("Cloud Appearance")
-@export_range(0.5, 3.0) var puff_scale: float = 0.75
-@export_range(0.5, 3.0) var puff_contrast: float = 1.8
-@export_range(0.0, 1.0) var gap_sharpness: float = 0.80
-
 @export_group("Mesh Setup")
+## Width of the cloud layer around the camera, in metres. Only read when the game starts.
 @export var plane_size: float = 3000.0
+## Height of each layer, in metres. More layers look thicker and cost more. Only read when the game starts.
 @export var shell_heights: Array[float] = [180.0, 210.0]
 
-@export_group("Cloud Grouping")
-@export_range(0.0, 1.0) var clump_strength: float = 0.5
-@export_range(0.0, 2.0) var warp_strength: float = 0.9
-
 @export_group("Wind")
+## Which way they drift, as x and z.
 @export var wind_dir: Vector2 = Vector2(1.0, 0.3)
+## How fast they drift.
 @export_range(0.0, 10.0) var wind_speed: float = 1.0
 
 @export_group("Sky Coverage")
+## How many gaps there are when only a few clouds are wanted. Higher = emptier sky.
 @export_range(0.0, 1.0) var min_coverage_threshold: float = 0.72
+## How many gaps there are when the most clouds are wanted. Lower = fuller sky.
 @export_range(-0.5, 1.0) var max_coverage_threshold: float = 0.20
+## How soft the edges of the puffs are.
 @export_range(0.05, 0.5) var coverage_smoothness: float = 0.12
 
-@export_group("Weather Transition Targets")
-@export_range(0.5, 3.0) var target_puff_scale: float = 0.75
-@export_range(0.5, 3.0) var target_puff_contrast: float = 1.8
-@export_range(0.0, 1.0) var target_gap_sharpness: float = 0.80
-@export_range(0.0, 1.0) var target_clump_strength: float = 0.5
-@export_range(0.0, 2.0) var target_warp_strength: float = 0.9
-@export var target_wind_dir: Vector2 = Vector2(1.0, 0.3)
-@export_range(0.0, 10.0) var target_wind_speed: float = 1.0
+@export_group("")
+## How fast the puffs change shape with the weather.
 @export_range(0.1, 3.0) var shape_speed: float = 0.5
+
+# The shape of the puffs. The weather decides these, see _on_weather_updated().
+var puff_scale: float = 0.75
+var puff_contrast: float = 1.8
+var gap_sharpness: float = 0.80
+var clump_strength: float = 0.5
+var warp_strength: float = 0.9
+var target_puff_scale: float = 0.75
+var target_puff_contrast: float = 1.8
+var target_gap_sharpness: float = 0.80
+var target_clump_strength: float = 0.5
+var target_warp_strength: float = 0.9
 
 var _coverage: float = 0.0
 var _precipitation: float = 0.0
@@ -42,7 +48,6 @@ var target_coverage: float = 0.0
 var target_precipitation: float = 0.0
 var target_light_multiplier: float = 1.0
 var _first_update: bool = true
-var _appearance_dirty: bool = true  # only push static uniforms when they change
 
 var _shells: Array[MeshInstance3D] = []
 var _camera: Camera3D
@@ -105,12 +110,7 @@ func _process(delta: float) -> void:
 	gap_sharpness  = lerp(gap_sharpness,  target_gap_sharpness,  shape_speed * delta)
 	clump_strength = lerp(clump_strength, target_clump_strength, shape_speed * delta)
 	warp_strength  = lerp(warp_strength,  target_warp_strength,  shape_speed * delta)
-	wind_dir       = wind_dir.lerp(target_wind_dir, shape_speed * delta)
-	wind_speed     = lerp(wind_speed,     target_wind_speed,     shape_speed * delta)
 
-	# Shape params change every frame during transitions — mark dirty so
-	# _update_materials knows to push them
-	_appearance_dirty = true
 	_update_materials()
 
 func _update_materials() -> void:
@@ -144,21 +144,15 @@ func _update_materials() -> void:
 		mat.set_shader_parameter("wind_dir",       wind_dir)
 		mat.set_shader_parameter("wind_speed",     wind_speed)
 
-		# Shape uniforms — only during transitions, settled fast via shape_speed
-		if _appearance_dirty:
-			mat.set_shader_parameter("puff_scale",             puff_scale)
-			mat.set_shader_parameter("puff_contrast",          puff_contrast)
-			mat.set_shader_parameter("gap_sharpness",          gap_sharpness)
-			mat.set_shader_parameter("clump_strength",         clump_strength)
-			mat.set_shader_parameter("warp_strength",          warp_strength)
-			mat.set_shader_parameter("min_coverage_threshold", min_coverage_threshold)
-			mat.set_shader_parameter("max_coverage_threshold", max_coverage_threshold)
-			mat.set_shader_parameter("coverage_smoothness",    coverage_smoothness)
+		mat.set_shader_parameter("puff_scale",             puff_scale)
+		mat.set_shader_parameter("puff_contrast",          puff_contrast)
+		mat.set_shader_parameter("gap_sharpness",          gap_sharpness)
+		mat.set_shader_parameter("clump_strength",         clump_strength)
+		mat.set_shader_parameter("warp_strength",          warp_strength)
+		mat.set_shader_parameter("min_coverage_threshold", min_coverage_threshold)
+		mat.set_shader_parameter("max_coverage_threshold", max_coverage_threshold)
+		mat.set_shader_parameter("coverage_smoothness",    coverage_smoothness)
 
-	_appearance_dirty = false
-
-func _validate_property(_property: Dictionary) -> void:
-	_appearance_dirty = true
 
 func _set_shells_visible(state: bool) -> void:
 	for shell in _shells:
@@ -190,7 +184,5 @@ func _on_weather_updated(state) -> void:
 		gap_sharpness     = target_gap_sharpness
 		clump_strength    = target_clump_strength
 		warp_strength     = target_warp_strength
-		wind_dir          = target_wind_dir
-		wind_speed        = target_wind_speed
 		_first_update     = false
 		_set_shells_visible(true)

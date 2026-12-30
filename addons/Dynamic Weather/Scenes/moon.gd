@@ -17,6 +17,7 @@ extends Node3D
 @export var moonlight_enabled : bool = true
 ## Brightness under a full moon, high in a clear sky.
 @export_range(0.0, 1.0) var moonlight_energy : float = 0.17
+## Colour of the moonlight on the ground.
 @export var moonlight_color : Color = Color(0.74, 0.82, 1.0)
 ## Shadows look great but cost performance.
 @export var moonlight_shadows : bool = false

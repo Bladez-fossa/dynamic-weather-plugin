@@ -1,6 +1,8 @@
 extends DirectionalLight3D
 
-@export_range(0.0, 1.0) var time_of_day: float = 0.5   # start at noon (0.5)
+## The time when the game starts: 0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset. Read or change it while playing.
+@export_range(0.0, 1.0) var time_of_day: float = 0.5
+## Length of a whole day and night, in seconds.
 @export var day_length: float = 120.0
 ## Cycle: day and night follow each other. Always Day and Always Night: time goes on, but
 ## the sun circles around the sky without setting, or without rising, as it does near the poles.

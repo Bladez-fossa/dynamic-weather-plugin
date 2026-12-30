@@ -1,16 +1,15 @@
 @tool
 class_name DynamicWeatherSky
 extends WorldEnvironment
+## The root of the weather system. Set for you.
 @export var weather_manager : Node
-@export var nimbostratus_system : Node 
 
 ## If your scene or camera has an environment of its own, put the weather sky in it while
 ## the game runs. Its other settings, such as glow and tonemapping, stay as they are.
 @export var use_scene_environment : bool = true
 
 @export_group("Volumetric Clouds")
-## Raymarched 3D clouds in the sky. Turn off to go back to the old mesh clouds.
-## Needs Forward+. The Mobile and Compatibility renderers always use the mesh clouds.
+## 3D clouds in the sky. Turn off for the simple clouds, which are faster. Needs Forward+: the Mobile and Compatibility renderers always use the simple ones.
 @export var volumetric_clouds : bool = true:
 	set(value):
 		volumetric_clouds = value
@@ -461,9 +460,6 @@ func _on_weather_updated(state) -> void:
 	mat.set_shader_parameter("nimbo_turbulence", state.Precipitation)
 	
 
-	#if nimbostratus_system:
-		#nimbostratus_system.set_weather(state.CloudCoverage, state.Precipitation)
-		#nimbostratus_system.sun_direction = sun_dir
 
 
 # LOD tier function — matches your proposal's algorithm exactly
