@@ -2,6 +2,7 @@ shader_type spatial;
 // Snow in the distance: small flakes at three depths plus a white haze that
 // hides the horizon in heavy snow
 render_mode unshaded, cull_disabled, blend_mix, depth_draw_never, fog_disabled, shadows_disabled;
+#include "renderer_colors.gdshaderinc"
 
 uniform float strength : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 snow_color : source_color = vec4(0.92, 0.96, 1.0, 1.0);
@@ -58,6 +59,6 @@ void fragment() {
 	float above_ground = smoothstep(-ground_depth * 0.9 / 22.0, 0.0, slope);
 	// At night the haze is darker than the flakes in it
 	float shade = mix(min(light_level + 0.35, 0.90), 1.0, clamp(snow, 0.0, 1.0));
-	ALBEDO = snow_color.rgb * light_level * shade;
+	ALBEDO = to_screen(to_light(snow_color.rgb) * light_level * shade);
 	ALPHA = clamp(snow + haze, 0.0, 1.0) * above_ground;
 }

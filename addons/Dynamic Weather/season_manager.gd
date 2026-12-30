@@ -129,6 +129,26 @@ func get_today() -> DynamicWeatherSeason:
 	return now.blend(next, smoothstep(0.0, 1.0, 1.0 - days_left / blend_days))
 
 
+func get_save_data() -> Dictionary:
+	return {"enabled": enabled, "season": current_season, "day": day_of_season, "year": year}
+
+
+## Used by DynamicWeather.load_save_data(). The clock is part of the Sun.
+func load_save_data(data: Dictionary) -> void:
+	var before := current_season
+	if not seasons.is_empty():
+		current_season = posmod(int(data.get("season", 0)), seasons.size())
+	day_of_season = clampi(int(data.get("day", 0)), 0, days_per_season - 1)
+	year = int(data.get("year", 0))
+	_noise.seed = _clouds.current_seed if _clouds and "current_seed" in _clouds else 7
+	# The clock may have jumped back, but that is not a new day
+	_last_time = get_time_of_day()
+	enabled = data.get("enabled", enabled)
+	_apply(true)
+	if current_season != before:
+		SeasonChanged.emit(current_season, get_season_name())
+
+
 func _next_day() -> void:
 	day_of_season += 1
 	var changed := day_of_season >= days_per_season

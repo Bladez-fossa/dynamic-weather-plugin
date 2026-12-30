@@ -163,6 +163,10 @@ func _update_materials() -> void:
 func _validate_property(_property: Dictionary) -> void:
 	_appearance_dirty = true
 
+## Used by DynamicWeather when the weather has to be there right away.
+func settle() -> void:
+	_coverage = target_coverage
+
 func _on_weather_updated(state) -> void:
 	target_coverage = state.CumulusWeight
 

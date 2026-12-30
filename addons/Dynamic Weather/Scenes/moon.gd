@@ -55,6 +55,13 @@ func get_moonlight() -> float:
 		light *= lerpf(1.0, 0.35, _sun._cloud_dim_t)
 	return light
 
+func get_save_data() -> Dictionary:
+	return {"phase": _phase}
+
+## Used by DynamicWeather.load_save_data().
+func load_save_data(data: Dictionary) -> void:
+	_phase = data.get("phase", _phase)
+
 func _update_light() -> void:
 	_light.visible = moonlight_enabled
 	_light.light_energy = moonlight_energy * get_moonlight()

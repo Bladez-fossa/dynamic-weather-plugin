@@ -5,6 +5,7 @@ shader_type spatial;
 // direction the rain really falls in, so they always look straight and lean the
 // right way wherever the camera points.
 render_mode unshaded, cull_disabled, blend_mix, depth_draw_never, fog_disabled, shadows_disabled;
+#include "renderer_colors.gdshaderinc"
 
 uniform float strength : hint_range(0.0, 1.0) = 0.0;
 uniform vec3 rain_color : source_color = vec3(0.75, 0.82, 0.92);
@@ -66,6 +67,6 @@ void fragment() {
 	float ends = exp(-max(level, 0.0) * 0.12) * smoothstep(15.0, 4.0, level)
 			* smoothstep(-ground_depth * 0.95, 0.0, level);
 
-	ALBEDO = rain_color * light_level;
+	ALBEDO = to_screen(to_light(rain_color) * light_level);
 	ALPHA = rain * sheet * ends * strength;
 }

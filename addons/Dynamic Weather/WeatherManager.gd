@@ -115,12 +115,135 @@ func _process(delta: float) -> void:
 		_signal_timer = 0.0
 
 
-## Choose the weather yourself. It fades over in TransitionDuration seconds and stays until
-## you call ResumeWeather(). NimboWeight brings the rain or snow, Temperature decides which.
+# Name, how bad the weather is (see CloudOrchestrator.hold_weather) and what falls
+const WEATHER := {
+	"clear": [0.0, ""],
+	"fair": [0.3, ""],
+	"cloudy": [0.44, ""],
+	"drizzle": [0.5, "rain"],
+	"rain": [0.58, "rain"],
+	"storm": [1.0, "rain"],
+	"snow": [0.9, "snow"],
+}
+
+
+## Choose the weather: "clear", "fair", "cloudy", "drizzle", "rain", "storm" or "snow".
+## It stays until you choose something else. "auto" lets it change by itself again.
+## You can also give it a DynamicWeatherState of your own.
+## It fades over, unless right_now is true: then it is simply there, for example behind a
+## loading screen.
+func set_weather(weather: Variant, right_now: bool = false) -> void:
+	if weather is DynamicWeatherState:
+		_set_state(weather)
+	elif weather is String or weather is StringName:
+		var weather_name := String(weather).strip_edges().to_lower()
+		var clouds := get_node_or_null("CloudOrchestrator")
+		if weather_name != "auto" and not weather_name in WEATHER:
+			push_warning("set_weather: there is no weather called \"%s\". Choose from auto, %s." % [weather, ", ".join(WEATHER.keys())])
+			return
+		if clouds == null or not clouds.has_method("hold_weather"):
+			push_warning("set_weather(\"%s\") needs the CloudOrchestrator node, but it is missing." % weather)
+			return
+		if weather_name == "auto":
+			clouds.hold_weather(-1.0)
+		else:
+			clouds.hold_weather(WEATHER[weather_name][0], WEATHER[weather_name][1])
+		if right_now:
+			clouds.push_right_now()
+	else:
+		push_warning("set_weather needs a name, such as \"storm\", or a DynamicWeatherState.")
+		return
+	if right_now:
+		_transition_timer = TransitionDuration
+		_interpolate_state(1.0)
+		_derive_rain_from_clouds()
+		_transitioning = false
+		WeatherTransitionCompleted.emit(CurrentState)
+		_settle()
+
+
+## What the weather is like right now, in one word: the same names as set_weather() uses.
+func get_weather() -> String:
+	if CurrentState == null:
+		return "clear"
+	if _storm_active:
+		return "storm"
+	if maxf(CurrentState.SnowIntensity, CurrentState.RainIntensity) > 0.05:
+		if CurrentState.SnowIntensity >= CurrentState.RainIntensity:
+			return "snow"
+		return "rain" if CurrentState.RainIntensity > 0.4 else "drizzle"
+	if CurrentState.get_cloud_shade() > 0.4:
+		return "cloudy"
+	# Thin streaks high up still count as clear
+	return "fair" if CurrentState.get_cloud_shade() > 0.1 else "clear"
+
+
+## Everything about the weather, the time and the date, as plain numbers and text. Put it in
+## your own save file, in any format. Your settings from the Inspector are not in it.
+func get_save_data() -> Dictionary:
+	var data := {"version": 1}
+	if CurrentState:
+		data["now"] = CurrentState.to_dictionary()
+	if TargetState:
+		data["target"] = TargetState.to_dictionary()
+	for part in SAVED_PARTS:
+		var node := get_node_or_null(part)
+		if node and node.has_method("get_save_data"):
+			data[part] = node.get_save_data()
+	return data
+
+
+## Go back to a weather from get_save_data(). It is there right away, without fading.
+## An empty Dictionary, for example from an older save file, changes nothing.
+func load_save_data(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	if not is_node_ready():
+		await ready
+	if data.has("now"):
+		CurrentState = DynamicWeatherState.from_dictionary(data["now"])
+	if data.has("target"):
+		change_weather(DynamicWeatherState.from_dictionary(data["target"]))
+	for part in SAVED_PARTS:
+		_load_part(part, data)
+	_settle()
+	# The sky last: it knows better than the weather which clouds you were looking at
+	_load_part("WorldEnvironment", data)
+
+
+# The order matters: the seasons need the clock and the forecast
+const SAVED_PARTS := ["Sun", "Moon", "CloudOrchestrator", "SeasonManager", "SnowAccumulator", "WorldEnvironment"]
+
+func _load_part(part: String, data: Dictionary) -> void:
+	var node := get_node_or_null(part)
+	if node and node.has_method("load_save_data") and data.get(part) is Dictionary:
+		node.load_save_data(data[part])
+
+
+# Clouds, rain, fog and light follow the weather slowly. Make them all catch up at once.
+func _settle() -> void:
+	if _precipitationSystem:
+		_precipitationSystem.set_precipitation(CurrentState.RainIntensity, CurrentState.DrizzleBlend)
+	if _snowSystem:
+		_snowSystem.set_snow(CurrentState.SnowIntensity, CurrentState.WindSpeed)
+	WeatherUpdated.emit(CurrentState)
+	_signal_timer = 0.0
+	for child in get_children():
+		if child.has_method("settle"):
+			child.settle()
+
+
+## The same as set_weather() with a DynamicWeatherState.
 func SetWeather(new_state: DynamicWeatherState) -> void:
 	if new_state == null:
 		push_warning("SetWeather needs a DynamicWeatherState, but got null.")
 		return
+	_set_state(new_state)
+
+
+# It fades over in TransitionDuration seconds. NimboWeight brings the rain or snow,
+# Temperature decides which.
+func _set_state(new_state: DynamicWeatherState) -> void:
 	# A copy, so you can go on changing yours without surprises
 	var state := new_state.duplicate() as DynamicWeatherState
 	var clouds := get_node_or_null("CloudOrchestrator")
@@ -129,14 +252,14 @@ func SetWeather(new_state: DynamicWeatherState) -> void:
 	change_weather(state)
 
 
-## Let the weather change by itself again.
+## Let the weather change by itself again. The same as set_weather("auto").
 func ResumeWeather() -> void:
 	var clouds := get_node_or_null("CloudOrchestrator")
 	if clouds and clouds.has_method("hold_weather"):
 		clouds.hold_weather(-1.0)
 
 
-## Used by the CloudOrchestrator for its own weather. Use SetWeather() in your game.
+## Used by the CloudOrchestrator for its own weather. Use set_weather() in your game.
 func change_weather(new_state: DynamicWeatherState) -> void:
 	if new_state == null:
 		return

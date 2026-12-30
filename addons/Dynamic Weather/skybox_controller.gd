@@ -22,8 +22,12 @@ extends WorldEnvironment
 @export_enum("Low", "Medium", "High") var cloud_quality : int = 1:
 	set(value):
 		cloud_quality = value
+		_lowered = false
 		if is_node_ready():
 			_apply_cloud_mode()
+## If the graphics chip can't reach this many frames per second, the clouds are drawn at a lower
+## resolution until it can again. 0 = always keep the chosen quality.
+@export_range(0, 120) var keep_fps : int = 40
 ## How fast the wind carries the volumetric clouds, in metres per second.
 @export var cloud_wind_speed : float = 15.0
 ## Direction the wind blows towards, in degrees.
@@ -49,6 +53,8 @@ extends WorldEnvironment
 @export_range(1.0, 120.0) var cloud_change_time : float = 15.0
 
 @export_group("Night")
+## How fast the stars turn, in degrees per second. 0 = they stand still.
+@export_range(0.0, 5.0, 0.01) var star_speed : float = 0.36
 ## How much darker the sky gets at night: 0 = brightest, 1 = black.
 ## For moonlight on the ground, see the moon node.
 @export_range(0.0, 1.0) var night_darkness : float = 0.65:
@@ -69,10 +75,21 @@ const SKY_SHADER_FAST = preload("Shaders/sky_box_fast.gdshader")
 const CLOUD_SHAPE = preload("Noise/cloud_shape.res")
 const CLOUD_DETAIL = preload("Noise/cloud_detail.res")
 const CIRRUS_NOISE = preload("Noise/cirrus.res")
+const MOON_PHOTO = preload("Sky/moon_nasa.jpg")
+const STAR_PHOTO = preload("Sky/stars_nasa.png")
 const CLOUD_COVERAGE = preload("Noise/cloud_coverage.res")
 
 var _cloud_offset : Vector2 = Vector2.ZERO
 var _sky_time : float = 0.0
+# The stars turn around a point 40 degrees above the horizon. In the star map that point is up.
+const STAR_POLE := Basis(Vector3(0.766, 0.643, 0.0), Vector3(-0.643, 0.766, 0.0), Vector3(0.0, 0.0, 1.0))
+const STAR_MAP := Basis(Vector3(0.0, 1.0, 0.0), Vector3(1.0, 0.0, 0.0), Vector3(0.0, 0.0, -1.0))
+var _star_turn : float = 0.0
+var _lowered : bool = false          # see keep_fps
+var _gpu_time : float = 0.0          # milliseconds per frame, smoothed
+var _slow_for : float = 0.0
+var _fast_for : float = 0.0
+var _patience : float = 15.0         # seconds before trying the full quality again
 var _dusk_tint : Color = Color.WHITE
 const LOW_CLOUDS := ["cumulus_weight", "stratus_weight", "stratocumulus_weight", "nimbo_weight"]
 var _low_cloud : String = "cumulus_weight"
@@ -155,19 +172,24 @@ func _apply_cloud_mode() -> void:
 	mat.set_shader_parameter("cloud_detail_noise", CLOUD_DETAIL)
 	mat.set_shader_parameter("cloud_coverage_noise", CLOUD_COVERAGE)
 	mat.set_shader_parameter("cirrus_noise", CIRRUS_NOISE)
+	mat.set_shader_parameter("moon_photo", MOON_PHOTO)
+	mat.set_shader_parameter("star_photo", STAR_PHOTO)
 	mat.set_shader_parameter("volumetric_clouds_enabled", enabled)
 
-	mat.set_shader_parameter("cloud_steps", QUALITY_STEPS[cloud_quality])
-	mat.set_shader_parameter("cloud_light_steps", QUALITY_LIGHT_STEPS[cloud_quality])
-	mat.set_shader_parameter("clouds_in_reflections", cloud_quality == 2)
-	mat.set_shader_parameter("cloud_fine_detail", cloud_quality == 2)
+	# When lowered to keep the speed, only the resolution drops. The light stays the same, so
+	# you hardly see it happen.
+	var level := mini(cloud_quality, 1) if _lowered else cloud_quality
+	mat.set_shader_parameter("cloud_steps", QUALITY_STEPS[level])
+	mat.set_shader_parameter("cloud_light_steps", QUALITY_LIGHT_STEPS[level])
+	mat.set_shader_parameter("clouds_in_reflections", level == 2)
+	mat.set_shader_parameter("cloud_fine_detail", level == 2)
 	if Engine.is_editor_hint():
 		return
 
 	# The sky also lights the scene. Spread that work over several frames.
 	environment.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	environment.sky.radiance_size = QUALITY_REFLECTIONS[cloud_quality]
-	mat.shader = SKY_SHADER_FAST if cloud_quality == 0 else SKY_SHADER
+	mat.shader = SKY_SHADER_FAST if cloud_quality == 0 or _lowered else SKY_SHADER
 
 	# Use either the volumetric clouds or the mesh clouds, never both
 	for cloud_name in ["CumulusSystem", "StratusSystem", "AltoCumulusSystem"]:
@@ -204,7 +226,11 @@ func _process(delta: float) -> void:
 	mat.set_shader_parameter('moon_dir', moon_dir); # Update sky material with moon direction
 	if moon and moon.has_method("get_phase_light") and not Engine.is_editor_hint():
 		mat.set_shader_parameter("moon_brightness", moon.get_phase_light())
-	mat.set_shader_parameter('moon_world_to_object', moon_basis.inverse()); # The world to object matrix is the inverse of the basis (which is object to world)
+	mat.set_shader_parameter("moon_axes", moon_basis.inverse())
+	# The stars turn the same way as the moon, but slowly, so you see the moon travel past them
+	if not Engine.is_editor_hint():
+		_star_turn = fposmod(_star_turn + deg_to_rad(star_speed) * delta, TAU)
+	mat.set_shader_parameter("star_axes", (STAR_POLE * Basis(Vector3.RIGHT, _star_turn) * STAR_MAP).inverse())
 
 	if not Engine.is_editor_hint():
 		# Storms dim the soft light, in the game's own environments as well
@@ -214,6 +240,7 @@ func _process(delta: float) -> void:
 		_sky_time += delta
 		mat.set_shader_parameter("sky_time", _sky_time)
 		_change_clouds(mat, delta)
+		_keep_speed(delta)
 		_choose_dusk_colors(mat)
 		if sun and "sun_brightness" in sun:
 			mat.set_shader_parameter("sun_color", sun.sun_color)
@@ -282,6 +309,44 @@ func _choose_dusk_colors(mat: ShaderMaterial) -> void:
 	mat.set_shader_parameter("dusk_vividness", dusk_vividness * (1.0 + 0.35 * boost))
 	mat.set_shader_parameter("dusk_depth", boost * 7.0)
 
+## True while the clouds are drawn at a lower resolution to keep the speed, see Keep Fps.
+func is_quality_lowered() -> bool:
+	return _lowered
+
+# Looks at the time the graphics chip needs, not at the frame rate: V-Sync, a frame limit or a
+# slow script say nothing about the clouds.
+func _keep_speed(delta: float) -> void:
+	if keep_fps <= 0 or cloud_quality == 0 or not _uses_volumetric_clouds():
+		if _lowered:
+			_lowered = false
+			_apply_cloud_mode()
+		return
+	var viewport := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(viewport, true)
+	var now := RenderingServer.viewport_get_measured_render_time_gpu(viewport)
+	if now <= 0.0:
+		return
+	_gpu_time = lerpf(_gpu_time, now, 1.0 - exp(-delta * 4.0))
+	var allowed := 1000.0 / keep_fps
+	if not _lowered:
+		_slow_for = _slow_for + delta if _gpu_time > allowed else 0.0
+		_fast_for += delta
+		if _slow_for > 1.0:
+			# Slow again right after going back up? Then wait longer before the next try.
+			_patience = minf(_patience * 2.0, 240.0) if _fast_for < 10.0 else 15.0
+			_switch_resolution(true)
+	else:
+		# The full quality takes about three times as long, so there must be room for that
+		_fast_for = _fast_for + delta if _gpu_time * 3.0 < allowed else 0.0
+		if _fast_for > _patience:
+			_switch_resolution(false)
+
+func _switch_resolution(lower: bool) -> void:
+	_lowered = lower
+	_slow_for = 0.0
+	_fast_for = 0.0
+	_apply_cloud_mode()
+
 ## Let the clouds catch up quickly for a few seconds, for example after a cut or a time skip.
 func hurry_clouds(seconds : float = 6.0) -> void:
 	_hurry = seconds
@@ -346,11 +411,40 @@ func _change_clouds(mat: ShaderMaterial, delta: float) -> void:
 		_shown_clouds[cloud] = move_toward(lerpf(_shown_clouds[cloud], target, share), target, delta * 0.005)
 		mat.set_shader_parameter(cloud, _shown_clouds[cloud])
 
+## Used by DynamicWeather when the weather has to be there right away.
+func settle() -> void:
+	if weather_manager and "CurrentState" in weather_manager and weather_manager.CurrentState:
+		_on_weather_updated(weather_manager.CurrentState)
+	_shown_clouds.clear()      # the next update shows the right ones at once
+	_pick_low_cloud(true)
+
+func get_save_data() -> Dictionary:
+	return {
+		"clouds": _shown_clouds.duplicate(), "low_cloud": _low_cloud, "low_cloud_age": _low_cloud_age,
+		"cloud_x": _cloud_offset.x, "cloud_y": _cloud_offset.y, "sky_time": _sky_time, "star_turn": _star_turn,
+		"dusk_color": [_dusk_tint.r, _dusk_tint.g, _dusk_tint.b], "morning": _was_morning,
+	}
+
+## Used by DynamicWeather.load_save_data(): the same clouds in the same place.
+func load_save_data(data: Dictionary) -> void:
+	_shown_clouds = data.get("clouds", {}).duplicate()
+	if data.get("low_cloud", "") in LOW_CLOUDS:
+		_low_cloud = data["low_cloud"]
+	_low_cloud_age = data.get("low_cloud_age", 100.0)
+	_cloud_offset = Vector2(data.get("cloud_x", 0.0), data.get("cloud_y", 0.0))
+	_sky_time = data.get("sky_time", 0.0)
+	_star_turn = data.get("star_turn", 0.0)
+	var tint : Array = data.get("dusk_color", [1.0, 1.0, 1.0])
+	_dusk_tint = Color(tint[0], tint[1], tint[2])
+	_was_morning = int(data.get("morning", -1))
+
 func _on_weather_updated(state) -> void:
 	
 	var mat = environment.sky.sky_material
 	_wind = lerpf(0.6, 1.8, state.WindSpeed)
-	mat.set_shader_parameter('cloud_coverage', state.CloudCoverage)
+	# Only thick layers make the sky behind them darker, not heaps or thin streaks high up
+	var overcast := maxf(state.NimboWeight * 1.3, maxf(state.StratusWeight * 1.1 - 0.1, state.StratocumulusWeight * 0.5 - 0.15))
+	mat.set_shader_parameter('cloud_coverage', clampf(overcast, 0.0, 1.0) * 0.7)
 	mat.set_shader_parameter("cirrus_weight", state.CirrusWeight)
 	mat.set_shader_parameter("cirrostratus_weight", state.CirrostratusWeight)
 	_target_clouds = {

@@ -27,6 +27,24 @@ extends Resource
 @export var SnowIntensity: float = 0.0
 
 
+## All values as plain numbers, for a saved game.
+func to_dictionary() -> Dictionary:
+	var values := {}
+	for property in get_property_list():
+		if property.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and property.type == TYPE_FLOAT:
+			values[property.name] = get(property.name)
+	return values
+
+
+## The other way around. Values that are missing keep their default.
+static func from_dictionary(values: Dictionary) -> DynamicWeatherState:
+	var state := DynamicWeatherState.new()
+	for key in values:
+		if key in state and state.get(key) is float:
+			state.set(key, float(values[key]))
+	return state
+
+
 ## How much the clouds block the sun: 0 = open sky, 1 = completely grey.
 func get_cloud_shade() -> float:
 	return clampf(maxf(maxf(NimboWeight, maxf(StratusWeight, StratocumulusWeight * 0.7)), maxf(maxf(AltocumulusWeight * 0.6, CumulusWeight * 0.4), CirrostratusWeight * 0.3)), 0.0, 1.0)

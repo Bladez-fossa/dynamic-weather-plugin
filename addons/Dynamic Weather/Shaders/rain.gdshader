@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, blend_mix, depth_draw_never, fog_disabled, shadows_disabled;
+#include "renderer_colors.gdshaderinc"
 
 #include "shelter.gdshaderinc"
 
@@ -47,6 +48,6 @@ void fragment() {
 	// Bright at the leading end, fading out along the trail
 	float along = smoothstep(1.0, 0.3, UV.y) * smoothstep(0.0, 0.08, UV.y);
 	float across = 1.0 - pow(abs(UV.x * 2.0 - 1.0), 2.0);
-	ALBEDO = rain_color * light_level;
+	ALBEDO = to_screen(to_light(rain_color) * light_level);
 	ALPHA = along * across * fade * drop_opacity;
 }

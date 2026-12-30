@@ -1,6 +1,7 @@
 shader_type spatial;
 // The little crown of water a drop throws up when it lands
 render_mode unshaded, cull_disabled, blend_mix, depth_draw_never, fog_disabled, shadows_disabled;
+#include "renderer_colors.gdshaderinc"
 
 uniform vec3 rain_color : source_color = vec3(0.75, 0.82, 0.92);
 uniform float light_level = 1.0;
@@ -43,6 +44,6 @@ void fragment() {
 	// Ripple spreading along the ground, seen at a low angle
 	float ring = abs(length((p - vec2(0.0, 0.14)) * vec2(1.0, 6.0)) - age * 0.8);
 	shape += smoothstep(0.12, 0.0, ring) * 0.45;
-	ALBEDO = rain_color * light_level;
+	ALBEDO = to_screen(to_light(rain_color) * light_level);
 	ALPHA = clamp(shape, 0.0, 1.0) * (1.0 - age) * opacity;
 }

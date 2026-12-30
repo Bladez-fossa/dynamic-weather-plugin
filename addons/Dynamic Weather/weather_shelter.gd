@@ -60,7 +60,61 @@ func keep_up_to_date() -> void:
 	_needed_until = Engine.get_physics_frames() + 30
 
 
+# ── Indoors or outdoors ─────────────────────────────────────
+# Rays go from the camera to all parts of the sky. The fewer get out, the more we are
+# indoors. A window or an open door lets a few through, a porch or a tree many.
+const EARS := 24
+const EAR_RANGE := 60.0
+
+var _ear_directions := PackedVector3Array()
+var _ear_blocked := PackedByteArray()
+var _next_ear : int = 0
+var _listening_until : int = -1
+var _last_ear_position := Vector3.INF
+
+## How much the camera is indoors: 0 = under the open sky, 1 = in a closed room.
+## Only up to date while you keep calling it every frame.
+func get_indoors() -> float:
+	_listening_until = Engine.get_physics_frames() + 30
+	if _ear_blocked.is_empty() or _last_ear_position == Vector3.INF:
+		return 0.0
+	var open : float = 1.0 - _ear_blocked.count(1) / float(EARS)
+	# The last rays go almost straight up. Without a roof, high walls alone don't count.
+	var roof : float = _ear_blocked.slice(-3).count(1) / 3.0
+	return (1.0 - smoothstep(0.05, 0.35, open)) * roof
+
+func _listen() -> void:
+	var camera : Camera3D = get_viewport().get_camera_3d()
+	if camera == null or Engine.get_physics_frames() > _listening_until:
+		_last_ear_position = Vector3.INF
+		return
+	if _ear_directions.is_empty():
+		_ear_blocked.resize(EARS)
+		for i in EARS:      # evenly spread over the upper half of a ball
+			var height : float = lerpf(0.06, 1.0, (i + 0.5) / EARS)
+			var around : float = i * 2.39996
+			_ear_directions.append(Vector3(cos(around) * sqrt(1.0 - height * height), height, sin(around) * sqrt(1.0 - height * height)))
+	var from : Vector3 = camera.global_position
+	# Two rays at a time will do, but after a jump look everywhere at once
+	var jumped : bool = _last_ear_position == Vector3.INF or from.distance_to(_last_ear_position) > 3.0
+	_last_ear_position = from
+	for i in (EARS if jumped else 2):
+		_ear_blocked[_next_ear] = int(_is_blocked(from, from + _ear_directions[_next_ear] * EAR_RANGE))
+		_next_ear = (_next_ear + 1) % EARS
+
+func _is_blocked(from: Vector3, to: Vector3) -> bool:
+	var query := PhysicsRayQueryParameters3D.create(from, to, roof_mask, _ignored)
+	var hit : Dictionary = get_viewport().find_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty() and (hit.collider is CharacterBody3D or hit.collider is RigidBody3D):
+		if not _ignored.has(hit.rid):
+			_ignored.append(hit.rid)
+			return _is_blocked(from, to)
+		return false
+	return not hit.is_empty()
+
+
 func _physics_process(_delta: float) -> void:
+	_listen()
 	if Engine.get_physics_frames() > _needed_until:
 		return
 	var camera : Camera3D = get_viewport().get_camera_3d()

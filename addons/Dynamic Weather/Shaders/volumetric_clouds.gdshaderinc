@@ -325,9 +325,12 @@ vec4 march_clouds(vec3 ray_dir, vec3 camera, vec2 pixel, CloudLight light, int m
 
 	// The part of the ray that is inside the cloud layer
 	float base = max(cloud_base_height - camera.y, 50.0);
-	float start = distance_to_height(ray_dir.y, base);
+	// Heaps never reach the very bottom or the very top of the layer. With only those there is
+	// a fifth less to search.
+	bool only_heaps = max(max(stratus_weight, stratocumulus_weight), nimbo_weight) < 0.01;
+	float start = distance_to_height(ray_dir.y, base + (only_heaps ? cloud_thickness * 0.12 : 0.0));
 	// Stratus and stratocumulus are thin, so with only those there is less to search
-	float tallest = max(cumulus_weight, nimbo_weight) < 0.01 ? cloud_thickness * 0.34 : cloud_thickness;
+	float tallest = max(cumulus_weight, nimbo_weight) < 0.01 ? cloud_thickness * 0.34 : cloud_thickness * (only_heaps ? 0.90 : 1.0);
 	float end = min(distance_to_height(ray_dir.y, base + tallest), cloud_max_distance);
 	if (max(cumulus_weight, nimbo_weight) < 0.01) {
 		end = min(end, SHEETS_FLAT_AT);    // the rest is flat, see get_far_sheets

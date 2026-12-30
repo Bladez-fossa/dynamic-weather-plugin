@@ -92,7 +92,16 @@ func _exit_tree() -> void:
 	_show_snow(false)
 
 
-## Set the snow on the ground yourself, for example when loading a saved game.
+func get_save_data() -> Dictionary:
+	return {"accumulation": accumulation}
+
+
+## Used by DynamicWeather.load_save_data().
+func load_save_data(data: Dictionary) -> void:
+	set_accumulation(data.get("accumulation", 0.0))
+
+
+## Set the snow on the ground yourself.
 func set_accumulation(amount: float) -> void:
 	accumulation = clampf(amount, 0.0, 1.0)
 	_refresh()

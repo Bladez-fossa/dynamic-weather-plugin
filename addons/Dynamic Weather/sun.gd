@@ -151,6 +151,15 @@ func get_base_energy() -> float:
 func get_sun_strength() -> float:
 	return clampf(global_transform.basis.z.y, 0.0, 1.0)
 
+func get_save_data() -> Dictionary:
+	return {"time_of_day": time_of_day, "day_night": day_night}
+
+## Used by DynamicWeather.load_save_data().
+func load_save_data(data: Dictionary) -> void:
+	time_of_day = fposmod(data.get("time_of_day", time_of_day), 1.0)
+	day_night = int(data.get("day_night", day_night))
+	_glide = 0.0      # be there at once
+
 func apply_cloud_dimming(dim_t: float, light_mult: float) -> void:
 	_cloud_dim_t = dim_t
 	_cloud_mult  = light_mult

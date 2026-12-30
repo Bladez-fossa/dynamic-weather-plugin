@@ -36,6 +36,10 @@ func _on_weather_updated(state: Object) -> void:
 	var nimbo: float = state.get("NimboWeight") if state.get("NimboWeight") != null else 0.0
 	_target_alpha = clampf(nimbo * 0.5, 0.0, 0.5)
 
+## Used by DynamicWeather when the weather has to be there right away.
+func settle() -> void:
+	_current_alpha = _target_alpha
+
 func _process(delta: float) -> void:
 	if not _mesh_instance:
 		return

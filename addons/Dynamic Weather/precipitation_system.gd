@@ -111,6 +111,12 @@ func set_precipitation(intensity: float, drizzle_blend: float = 0.0) -> void:
 	_target_drizzle = clampf(drizzle_blend, 0.0, 1.0)
 
 
+## Used by DynamicWeather when the weather has to be there right away.
+func settle() -> void:
+	_intensity = _target_intensity
+	_drizzle_blend = _target_drizzle
+
+
 func _process(delta: float) -> void:
 	_time += delta
 	_intensity = move_toward(_intensity, _target_intensity, delta * FADE_SPEED)

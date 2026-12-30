@@ -165,6 +165,12 @@ func trigger_lightning() -> void:
 	await get_tree().process_frame
 	target_light_multiplier = 1.0
 
+## Used by DynamicWeather when the weather has to be there right away.
+func settle() -> void:
+	_coverage = target_coverage
+	_precipitation = target_precipitation
+	_light_multiplier = target_light_multiplier
+
 func _on_weather_updated(state) -> void:
 	target_coverage          = state.NimboWeight
 	target_precipitation     = state.Precipitation
