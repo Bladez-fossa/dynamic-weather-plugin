@@ -60,7 +60,7 @@ var _noise: FastNoiseLite
 ## The seed of this game, also when Noise Seed is 0. Save it to get the same weather back.
 var current_seed: int = 0
 
-var _given_state: DynamicWeatherState = null   # weather from DynamicWeather.SetWeather()
+var _given_state: DynamicWeatherState = null   # weather from DynamicWeather.set_weather()
 var _noise_time: float = 0.0
 var _temperature_time: float = 0.0
 var _temperature: float = 15.0
@@ -77,6 +77,7 @@ var _season_temperature: float = 15.0
 ## How much faster than normal the weather changes. Set by the SeasonManager.
 var calendar_speed: float = 1.0
 var _hold: float = -1.0             # fixed precipitation, -1 = changes by itself
+var _hold_falling: String = ""      # "rain" or "snow", or "" when the temperature decides
 var _held_clouds: Dictionary = {}   # fixed cloud weights, empty = the weather decides
 var _push_now: bool = false
 var _storm_overhead: bool = false
@@ -157,8 +158,10 @@ func set_season(season: DynamicWeatherSeason, temperature: float, right_now: boo
 	_push_now = _push_now or right_now
 
 ## Keep one kind of weather: 0 = clear, 0.3 = fair, 0.5 = grey, 1 = storm.
-## The temperature decides between rain and snow. -1 lets it change by itself again.
-func hold_weather(precipitation: float) -> void:
+## The temperature decides between rain and snow, unless you ask for "rain" or "snow": then it
+## gets warm or cold enough for that. -1 lets it change by itself again.
+func hold_weather(precipitation: float, falling: String = "") -> void:
+	_hold_falling = falling if precipitation >= 0.0 else ""
 	_given_state = null
 	_held_clouds = {}
 	_approach = 0.0
@@ -170,6 +173,7 @@ func hold_weather(precipitation: float) -> void:
 ## Nimbo brings rain or snow, but no thunder: use hold_weather(1.0) for a storm.
 ## Cumulonimbus puts a storm cloud in the distance.
 func hold_clouds(weights: Dictionary) -> void:
+	_hold_falling = ""
 	_given_state = null
 	_held_clouds = weights.duplicate()
 	_approach = 0.0
@@ -180,11 +184,62 @@ func hold_clouds(weights: Dictionary) -> void:
 				maxf(0.4 * weights.get("Stratus", 0.0), 0.3 * weights.get("Stratocumulus", 0.0)))
 	_push_now = true
 
-## Used by DynamicWeather.SetWeather(): keep quiet and only follow this weather.
+## Used by DynamicWeather.set_weather(): keep quiet and only follow this weather.
 func follow_state(state: DynamicWeatherState) -> void:
 	hold_weather(state.Precipitation)
 	_given_state = state
 	_push_now = false
+
+## Used by DynamicWeather.set_weather(): don't wait for the next update, and skip the fading.
+func push_right_now() -> void:
+	_temperature = _sample_temperature()
+	_last_pushed = _sample_precipitation()
+	_veil_timer = 0.0
+	_update_veil(0.0, _last_pushed)
+	_push_state()
+	_push_now = false
+	_time_since_push = 0.0
+	# The big storm cloud is there already, or gone
+	storm_cloud_strength = 0.0
+	_storm_overhead = false
+	_move_storm_cloud(0.0, _last_pushed)
+	storm_cloud_strength = 1.0 if _storm_overhead else 0.0
+
+func get_save_data() -> Dictionary:
+	return {
+		"seed": current_seed, "time": _noise_time, "temperature_time": _temperature_time,
+		"hold": _hold, "hold_falling": _hold_falling, "held_clouds": _held_clouds.duplicate(),
+		"follows_state": _given_state != null, "veil": _veil,
+		"approach": _approach, "approach_time": _approach_time,
+		"storm_known": _storm_known, "storm_is_big": _storm_is_big, "storm_overhead": _storm_overhead,
+		"storm_strength": storm_cloud_strength, "storm_distance": storm_cloud_distance, "storm_speed": _storm_speed,
+		"storm_seed_x": storm_cloud_seed.x, "storm_seed_y": storm_cloud_seed.y,
+	}
+
+## Used by DynamicWeather.load_save_data().
+func load_save_data(data: Dictionary) -> void:
+	current_seed = int(data.get("seed", current_seed))
+	_noise.seed = current_seed
+	_measure_noise()
+	_clear_below = _find_clear_threshold(_season.clear_sky_chance if _season else clear_sky_chance)
+	_noise_time = data.get("time", _noise_time)
+	_temperature_time = data.get("temperature_time", _temperature_time)
+	_hold = data.get("hold", -1.0)
+	_hold_falling = data.get("hold_falling", "")
+	_held_clouds = data.get("held_clouds", {}).duplicate()
+	_given_state = _weather_manager.TargetState if _weather_manager and data.get("follows_state", false) else null
+	_veil = data.get("veil", 0.0)
+	_approach = data.get("approach", 0.0)
+	_approach_time = data.get("approach_time", 1.0)
+	_storm_known = data.get("storm_known", false)
+	_storm_is_big = data.get("storm_is_big", false)
+	_storm_overhead = data.get("storm_overhead", false)
+	storm_cloud_strength = data.get("storm_strength", 0.0)
+	storm_cloud_distance = data.get("storm_distance", 0.0)
+	_storm_speed = data.get("storm_speed", 0.0)
+	storm_cloud_seed = Vector2(data.get("storm_seed_x", 0.0), data.get("storm_seed_y", 0.0))
+	_forecast_timer = 0.0
+	_push_now = _given_state == null
 
 func _sample_precipitation() -> float:
 	return _hold if _hold >= 0.0 else _precipitation_at(_noise_time)
@@ -316,6 +371,7 @@ func _find_clear_threshold(share: float) -> float:
 	return minf(_samples[int(share * (_samples.size() - 1))], 0.59)
 
 func _measure_noise() -> void:
+	_samples.clear()
 	for i in 4000:
 		_samples.append((_noise.get_noise_1d(i * 0.37) + 1.0) * 0.5)
 	_samples.sort()
@@ -361,6 +417,14 @@ func _sample_wind(p: float) -> float:
 func _sample_temperature() -> float:
 	if _given_state:
 		return _given_state.Temperature
+	# Asked for rain or snow? Then it has to be warm or cold enough for it.
+	if _hold_falling == "rain":
+		return maxf(_find_temperature(), 5.0)
+	if _hold_falling == "snow":
+		return minf(_find_temperature(), -3.0)
+	return _find_temperature()
+
+func _find_temperature() -> float:
 	if _season:
 		return _season_temperature
 	# Same noise, sampled far away so it doesn't follow the precipitation curve

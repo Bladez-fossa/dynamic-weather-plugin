@@ -23,6 +23,8 @@ render_mode use_half_res_pass;
 #include "volumetric_clouds.gdshaderinc"
 #endif
 
+#include "renderer_colors.gdshaderinc"
+
 group_uniforms Directions;
 uniform vec3 sun_dir; // towards the sun (from sky controller)
 uniform vec3 sun_dir_previous; // where the sun was last frame
@@ -246,7 +248,7 @@ vec3 get_moon(vec2 spot) {
 	float lit = max(dot(surface, moon_axes * sun_dir), 0.0);
 	// The top of the photo is the moon's north. It always points to the pole that the whole sky
 	// turns around, which is where the moon's own x points.
-	return texture(moon_photo, vec3(surface.y, surface.x, -surface.z)).rgb * lit * moon_light;
+	return to_light(texture(moon_photo, vec3(surface.y, surface.x, -surface.z)).rgb) * lit * moon_light;
 }
 
 // ── Cirrus: thin streaks of ice crystals, highest of all ────────
@@ -408,12 +410,13 @@ void sky() {
 	float sun_mask = get_sun_mask(sun_view, sun_radius, max(length(fwidth(sun_view)), 0.0005));
 	// Low down the sun turns from white to deep orange
 	vec3 low_sun = mix(vec3(1.0, 0.42, 0.10), vec3(1.0), smoothstep(-1.0, 13.0, sun_height));
-	vec3 sun_output = sun_color * low_sun * sun_mask * (1.0 + sun_brightness);
+	vec3 sun_light = to_light(sun_color);
+	vec3 sun_output = sun_light * low_sun * sun_mask * (1.0 + sun_brightness);
 	if (!AT_CUBEMAP_PASS) {
 		// The glow around it is what makes it look bright: the disc can't get whiter than white
 		float away = degrees(acos(clamp(dot(sun_view, sun_dir), -1.0, 1.0)));
 		float glow = 0.26 * exp(-max(away - 1.5, 0.0) / 1.3) + 0.07 * exp(-away / 6.0);
-		sun_output += sun_color * glow * sun_brightness * mix(vec3(1.0, 0.52, 0.20), vec3(1.0), smoothstep(0.0, 0.30, sun_dir.y));
+		sun_output += sun_light * glow * sun_brightness * mix(vec3(1.0, 0.52, 0.20), vec3(1.0), smoothstep(0.0, 0.30, sun_dir.y));
 	}
 	sun_output *= smoothstep(-0.05, 0.05, sun_dir.y);
 
@@ -430,7 +433,7 @@ void sky() {
 	// Stars, only looked up when it is dark enough to see them
 	vec3 star_output = vec3(0.0);
 	if (sun_dir.y < 0.0 && !AT_CUBEMAP_PASS) {
-		vec3 stars = textureLod(star_photo, star_axes * view_dir, 0.0).rgb;
+		vec3 stars = to_light(textureLod(star_photo, star_axes * view_dir, 0.0).rgb);
 		// A little more contrast keeps the space between them dark
 		star_output = stars * sqrt(stars) * star_brightness * -sun_dir.y * (0.5 - 0.5 * sun_view_dot) * (1.0 - moon_mask);
 	}
@@ -512,7 +515,7 @@ void sky() {
 	}
 	output = output * (1.0 - CLOUD_COLOR.a) + CLOUD_COLOR.rgb;
 #endif
-	COLOR = output * light_multiplier;
+	COLOR = to_screen(output * light_multiplier);
 #ifdef VOLUMETRIC_CLOUDS
 	}
 #endif

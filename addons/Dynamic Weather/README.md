@@ -11,6 +11,9 @@ rain, snow, thunder, lightning, and fog to your 3D Godot projects.
 - **Dynamic fog overlay** – reduces visibility during heavy precipitation
 - **Day/night cycle** – sunrises and sunsets in changing colours, a moon with real phases and the real stars
 - **Automatic setup** – all nodes find their dependencies without manual wiring
+- **One line to control it** – `set_weather("storm")`
+- **Save and load** – the same weather, date and snow after loading a game
+- **Muffled indoors** – rain and thunder sound softer and duller under a roof
 - **Customisable** – every visual parameter exposed in the Inspector with tooltips
 
 ## Installation
@@ -24,7 +27,7 @@ rain, snow, thunder, lightning, and fog to your 3D Godot projects.
 
 > **Note:** This plugin is written entirely in GDScript, so the standard version of Godot is all you need.
 
-**Want to look around first?** Open `Demo/weather_demo.tscn` and press **F6**. It has a floor, a hut, some trees and a player to walk around with. Press **F1** there to try every kind of weather. The same menu sets your walking speed.
+**Want to look around first?** Open `Demo/weather_demo.tscn` and press **F6**. It has a floor, a hut and a player to walk around with. Press **F1** there to try every kind of weather. The same menu sets your walking speed.
 
 ## Working with your own scene
 
@@ -71,14 +74,29 @@ Every cloud type has its own Inspector section with parameters like:
 
 ## Choosing the weather yourself
 
-The weather system's root node takes any `DynamicWeatherState` resource, one of yours or the included ones:
-
 ```gdscript
-$WeatherSystem.SetWeather(preload("res://addons/Dynamic Weather/StormWeather.tres"))
-$WeatherSystem.ResumeWeather()   # let it change by itself again
+$WeatherSystem.set_weather("storm")
+$WeatherSystem.set_weather("auto")          # let it change by itself again
+$WeatherSystem.set_weather("snow", true)    # there at once, without fading
 ```
 
-It fades over in `TransitionDuration` seconds and stays until you call `ResumeWeather()`. `NimboWeight` brings the rain or snow, `Temperature` decides which. For quick changes there is also `hold_weather()` on **CloudOrchestrator**: 0 is clear, 0.5 is grey and 1 is a storm.
+The names are `clear`, `fair`, `cloudy`, `drizzle`, `rain`, `storm` and `snow`. It fades over and stays until you choose something else. If it is too warm for snow or too cold for rain, the temperature changes along. `get_weather()` tells you what it is like now, in the same words, so people can run for shelter when it is `"rain"`.
+
+**Your own weather:** `set_weather()` also takes a `DynamicWeatherState` resource, one of yours or an included one such as `StormWeather.tres`. `NimboWeight` brings the rain or snow, `Temperature` decides which. For anything in between there is `hold_weather()` on **CloudOrchestrator**: 0 is clear, 0.5 is grey and 1 is a storm.
+
+## Saving and loading
+
+Your game saves its own files. The weather only gives you a small Dictionary to put in them:
+
+```gdscript
+save_data["weather"] = $WeatherSystem.get_save_data()
+
+$WeatherSystem.load_save_data(save_data.get("weather", {}))
+```
+
+It holds the time and date, the weather now and still to come, storm clouds on their way, snow on the ground, the moon and the place of the clouds. Everything in it is plain numbers and text, so it works in JSON as well. Your settings from the Inspector are not saved. If your game changes those while playing, save them yourself.
+
+In multiplayer, send the same Dictionary to a player who joins, and they start with the same sky.
 
 ## Seasons
 
@@ -90,7 +108,7 @@ Seasons are off by default. Turn on `Enabled` on the **SeasonManager** node to u
 - The sun is high and up for long in summer, low and short in winter. `Latitude` sets how strong this is. The full moon does the opposite.
 - From code: `set_season_by_name("Winter")`, `set_time_of_day(0.5)`, and the signals `SeasonChanged(season, season_name)` and `DayPassed(day)`.
 
-**Testing:** press **F1** while the game runs to pick a season, day, time, weather, cloud types and cloud quality, and to adjust the sun. The panel is not included in release exports. Delete the **SeasonTestPanel** node if you don't need it.
+**Testing:** press **F1** while the game runs to pick a season, day, time, weather, cloud types and cloud quality, and to adjust the sun. It also shows the line of code for whatever you click, ready to copy. The panel is not included in release exports. Delete the **SeasonTestPanel** node if you don't need it.
 
 ## Sun
 
@@ -142,10 +160,12 @@ Storms strike with random, branching bolts, set on the **ThunderController** nod
 
 Rain and thunder are separate: rain on **RainController**, thunder on **ThunderController**. Each has its own volume and `Bus`, so you can give them their own volume settings. Use rain recordings without thunder in them. They are looped for you.
 
+Indoors both sound softer and duller. The weather looks around the camera for walls and roofs, so an open door or a porch lets more through than a closed room. They need colliders. `Indoor Muffle` on both nodes sets how strong it is, and 0 turns it off.
+
 ## Credits
 
 - **Rain and thunder sounds:** Alex Maina (prod Pro)
-- **Icon:** Ren Odhiambo
+- **Icon:** Rainny Pryce
 - **Moon and star pictures:** NASA's Scientific Visualization Studio, from the [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720) and Deep Star Maps, converted to cubemaps by Kelvin van Hoorn
 - **How the sky, moon and stars are drawn:** based on the [Godot skybox tutorial](https://kelvinvanhoorn.com/tutorials/godot_skybox_shader/) by Kelvin van Hoorn
 

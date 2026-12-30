@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
+#include "renderer_colors.gdshaderinc"
 
 uniform vec3 sun_dir;
 uniform float sun_energy: hint_range(0.0, 8.0) = 1.0;
@@ -191,6 +192,6 @@ void fragment() {
     float radial_fade = 1.0 - smoothstep(1000.0, 1500.0, dist);
     alpha *= radial_fade;
 
-    ALBEDO = base_color;
+    ALBEDO = to_screen(base_color);
     ALPHA = alpha;
 }

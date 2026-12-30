@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, unshaded, cull_disabled, fog_disabled, shadows_disabled;
+#include "renderer_colors.gdshaderinc"
 
 #include "shelter.gdshaderinc"
 
@@ -49,6 +50,6 @@ void fragment() {
 	float blob = 1.0 - smoothstep(softness * 0.6, 1.0, dist);
 	float arms = pow(abs(cos(3.0 * atan(p.y, p.x))), 6.0);
 	float star = (1.0 - smoothstep(0.75, 1.0, dist)) * mix(arms, 1.0, smoothstep(0.35, 0.05, dist));
-	ALBEDO = snow_color.rgb * light_level;
+	ALBEDO = to_screen(to_light(snow_color.rgb) * light_level);
 	ALPHA = mix(blob, star, star_amount) * fade * snow_color.a;
 }

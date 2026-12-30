@@ -411,11 +411,40 @@ func _change_clouds(mat: ShaderMaterial, delta: float) -> void:
 		_shown_clouds[cloud] = move_toward(lerpf(_shown_clouds[cloud], target, share), target, delta * 0.005)
 		mat.set_shader_parameter(cloud, _shown_clouds[cloud])
 
+## Used by DynamicWeather when the weather has to be there right away.
+func settle() -> void:
+	if weather_manager and "CurrentState" in weather_manager and weather_manager.CurrentState:
+		_on_weather_updated(weather_manager.CurrentState)
+	_shown_clouds.clear()      # the next update shows the right ones at once
+	_pick_low_cloud(true)
+
+func get_save_data() -> Dictionary:
+	return {
+		"clouds": _shown_clouds.duplicate(), "low_cloud": _low_cloud, "low_cloud_age": _low_cloud_age,
+		"cloud_x": _cloud_offset.x, "cloud_y": _cloud_offset.y, "sky_time": _sky_time, "star_turn": _star_turn,
+		"dusk_color": [_dusk_tint.r, _dusk_tint.g, _dusk_tint.b], "morning": _was_morning,
+	}
+
+## Used by DynamicWeather.load_save_data(): the same clouds in the same place.
+func load_save_data(data: Dictionary) -> void:
+	_shown_clouds = data.get("clouds", {}).duplicate()
+	if data.get("low_cloud", "") in LOW_CLOUDS:
+		_low_cloud = data["low_cloud"]
+	_low_cloud_age = data.get("low_cloud_age", 100.0)
+	_cloud_offset = Vector2(data.get("cloud_x", 0.0), data.get("cloud_y", 0.0))
+	_sky_time = data.get("sky_time", 0.0)
+	_star_turn = data.get("star_turn", 0.0)
+	var tint : Array = data.get("dusk_color", [1.0, 1.0, 1.0])
+	_dusk_tint = Color(tint[0], tint[1], tint[2])
+	_was_morning = int(data.get("morning", -1))
+
 func _on_weather_updated(state) -> void:
 	
 	var mat = environment.sky.sky_material
 	_wind = lerpf(0.6, 1.8, state.WindSpeed)
-	mat.set_shader_parameter('cloud_coverage', state.CloudCoverage)
+	# Only thick layers make the sky behind them darker, not heaps or thin streaks high up
+	var overcast := maxf(state.NimboWeight * 1.3, maxf(state.StratusWeight * 1.1 - 0.1, state.StratocumulusWeight * 0.5 - 0.15))
+	mat.set_shader_parameter('cloud_coverage', clampf(overcast, 0.0, 1.0) * 0.7)
 	mat.set_shader_parameter("cirrus_weight", state.CirrusWeight)
 	mat.set_shader_parameter("cirrostratus_weight", state.CirrostratusWeight)
 	_target_clouds = {

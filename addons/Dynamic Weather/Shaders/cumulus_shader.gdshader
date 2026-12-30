@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
+#include "renderer_colors.gdshaderinc"
 
 uniform float cloud_seed = 0.0;
 uniform float cloud_scale = 1.0;
@@ -138,6 +139,6 @@ void fragment() {
     float night_factor = smoothstep(0.05, 0.0, sun_height_raw);
     color = mix(color, vec3(0.05, 0.06, 0.09), night_factor);
 
-    ALBEDO = color;
+    ALBEDO = to_screen(color);
     ALPHA = cloud * (0.85 + core_brightness * 0.15);
 }

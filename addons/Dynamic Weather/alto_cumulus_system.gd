@@ -164,6 +164,12 @@ func _set_shells_visible(state: bool) -> void:
 	for shell in _shells:
 		shell.visible = state
 
+## Used by DynamicWeather when the weather has to be there right away.
+func settle() -> void:
+	_coverage = target_coverage
+	_precipitation = target_precipitation
+	_light_multiplier = target_light_multiplier
+
 func _on_weather_updated(state) -> void:
 	target_coverage         = state.AltocumulusWeight
 	target_precipitation    = state.Precipitation

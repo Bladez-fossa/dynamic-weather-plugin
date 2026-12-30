@@ -9,6 +9,10 @@ extends Node
 ## The audio bus to play on, for example one with its own volume setting in your game.
 @export var bus: StringName = &"Master"
 
+## How much softer and duller it sounds indoors: 0 = no difference. Walls and roofs need
+## colliders. Which layers count is set on the SnowAccumulator node: Roof Mask.
+@export_range(0.0, 1.0) var indoor_muffle : float = 1.0
+
 # ── Timing & randomness ──────────────────────────────────────
 @export var min_delay: float = 5.0
 @export var max_delay: float = 20.0
@@ -43,6 +47,9 @@ signal LightningStruck(where: Vector3, distance: float)
 
 # ── Internals ────────────────────────────────────────────────
 var _timer: Timer
+var _shelter: DynamicWeatherShelter
+var _indoor_sound: DynamicWeatherIndoorSound
+var _audible_for: float = 0.0     # seconds the last thunder can still be heard
 var _storm_active: bool = false
 var _bolt: DynamicWeatherBolt
 var _far_timer: float = 4.0
@@ -53,6 +60,8 @@ var _peak_energy: float = 16.0
 var _light_before: float = 1.0
 
 func _ready() -> void:
+	_shelter = DynamicWeatherShelter.find_for(self)
+	_indoor_sound = DynamicWeatherIndoorSound.new(&"Weather Thunder", bus)
 	_timer = Timer.new()
 	_timer.one_shot = true
 	_timer.timeout.connect(_on_thunder_timeout)
@@ -154,6 +163,7 @@ func _flash(where: Vector3) -> void:
 			lightning_light.look_at_from_position(lightning_light.global_position,
 					lightning_light.global_position + direction,
 					Vector3.UP if absf(direction.y) < 0.99 else Vector3.RIGHT)
+	_audible_for = 40.0
 	LightningStruck.emit(where, distance)
 	_play_thunder(distance)
 
@@ -178,6 +188,10 @@ func get_flash_direction() -> Vector3:
 
 func _process(delta: float) -> void:
 	_watch_storm_cloud(delta)
+	_audible_for -= delta
+	if _storm_active or _audible_for > 0.0:
+		# Deep rumbling goes through walls more easily than the hiss of rain
+		_indoor_sound.update(bus, _shelter.get_indoors(), indoor_muffle, 500.0, 5.0, delta)
 	if lightning_light == null:
 		return
 	var flash := get_flash()
@@ -230,7 +244,7 @@ func _play_thunder(distance: float) -> void:
 	var far := clampf(inverse_lerp(min_distance, max_distance, distance), 0.0, 1.0)
 	# Every thunder gets its own player, so a new one doesn't cut off the last
 	var player := AudioStreamPlayer.new()
-	player.bus = bus
+	player.bus = &"Weather Thunder"
 	player.stream = sounds.pick_random()
 	player.volume_db = lerpf(volume_max_db, volume_min_db, far)
 	# Storms on the horizon are only a soft rumble

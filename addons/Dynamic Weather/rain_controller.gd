@@ -8,25 +8,32 @@ extends Node
 
 ## Overall loudness of the rain.
 @export_range(-40.0, 12.0) var volume_db: float = 0.0
+## How much softer and duller it sounds indoors: 0 = no difference. Walls and roofs need
+## colliders. Which layers count is set on the SnowAccumulator node: Roof Mask.
+@export_range(0.0, 1.0) var indoor_muffle : float = 1.0
 ## The audio bus to play on, for example one with its own volume setting in your game.
 @export var bus: StringName = &"Master"
 
 # ── Internals ────────────────────────────────────────────────
 var _player_light: AudioStreamPlayer
 var _player_heavy: AudioStreamPlayer
+var _shelter: DynamicWeatherShelter
+var _indoor_sound: DynamicWeatherIndoorSound
 var _rain_intensity: float = 0.0
 var _drizzle_blend: float = 0.0
 
 func _ready() -> void:
+	_shelter = DynamicWeatherShelter.find_for(self)
+	_indoor_sound = DynamicWeatherIndoorSound.new(&"Weather Rain", bus)
 	# Two players for seamless cross‑fading
 	_player_light = AudioStreamPlayer.new()
-	_player_light.bus = bus
+	_player_light.bus = &"Weather Rain"
 	_player_light.stream = light_rain_sound
 	_player_light.volume_db = -80.0   # silent
 	add_child(_player_light)
 
 	_player_heavy = AudioStreamPlayer.new()
-	_player_heavy.bus = bus
+	_player_heavy.bus = &"Weather Rain"
 	_player_heavy.stream = heavy_rain_sound
 	_player_heavy.volume_db = -80.0
 	add_child(_player_heavy)
@@ -68,6 +75,8 @@ func _process(delta: float) -> void:
 	# The same mix as the drops you see: fine drops in any rain, big ones on top
 	var light_amp := clampf(_rain_intensity * 3.0, 0.0, 1.0) * maxf(_drizzle_blend, 0.3)
 	var heavy_amp := _rain_intensity * (1.0 - _drizzle_blend)
+	if _player_light.playing or _player_heavy.playing:
+		_indoor_sound.update(bus, _shelter.get_indoors(), indoor_muffle, 700.0, 6.0, delta)
 	_update_player(_player_light, light_amp, delta)
 	_update_player(_player_heavy, heavy_amp, delta)
 

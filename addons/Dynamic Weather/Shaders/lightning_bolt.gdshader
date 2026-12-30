@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled, skip_vertex_transform;
+#include "renderer_colors.gdshaderinc"
 // A lightning bolt as a ribbon that always faces the camera. lightning_bolt.gd
 // builds the path and sets the brightness.
 //   VERTEX  a point on the path        NORMAL  direction of the path there
@@ -36,7 +37,7 @@ void vertex() {
 void fragment() {
 	float shape = pow(clamp(1.0 - abs(UV.x), 0.0, 1.0), softness);
 	float grown = 1.0 - smoothstep(reach - 0.01, reach + 0.01, UV.y);
-	ALBEDO = bolt_color * glow;
+	ALBEDO = to_screen(to_light(bolt_color) * glow);
 	// The first part is still inside the cloud
 	ALPHA = shape * grown * smoothstep(0.0, 0.12, UV.y);
 }

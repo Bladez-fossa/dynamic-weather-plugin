@@ -77,6 +77,11 @@ func set_snow(coverage: float, wind_strength: float = 0.0) -> void:
 	_wind = clampf(wind_strength, 0.0, 1.0)
 
 
+## Used by DynamicWeather when the weather has to be there right away.
+func settle() -> void:
+	_current_coverage = _target_coverage
+
+
 ## How hard it is snowing right now, from 0 to 1.
 func get_snowfall() -> float:
 	return _current_coverage

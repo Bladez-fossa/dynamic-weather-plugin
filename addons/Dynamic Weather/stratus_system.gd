@@ -151,6 +151,12 @@ func set_weather(coverage: float, precip: float) -> void:
 	target_coverage = coverage
 	target_precipitation = precip
 
+## Used by DynamicWeather when the weather has to be there right away.
+func settle() -> void:
+	_coverage = target_coverage
+	_precipitation = target_precipitation
+	_light_multiplier = target_light_multiplier
+
 func _on_weather_updated(state) -> void:
 	target_coverage = state.StratusWeight
 	target_precipitation = state.Precipitation

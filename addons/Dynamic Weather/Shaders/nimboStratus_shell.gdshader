@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
+#include "renderer_colors.gdshaderinc"
 
 uniform vec3  sun_dir;
 uniform float precipitation      : hint_range(0.0, 1.0) = 0.5;
@@ -127,6 +128,6 @@ void fragment() {
         alpha *= mix(base_fade, 1.0, layer_t * 2.5);
     }
 
-    ALBEDO = base_color;
+    ALBEDO = to_screen(base_color);
     ALPHA  = alpha;
 }
