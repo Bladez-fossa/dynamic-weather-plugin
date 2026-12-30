@@ -3,40 +3,37 @@ extends DynamicWeatherCloudBase
 # ── Cumulus Behaviour ───────────────────────────────────────────────────────────
 @export_category("Cumulus Behaviour")
 
-## Number of cloud billboards to spawn.
+## How many clouds there are.
 @export var cloud_count : int = 20
 
-## Radius within which clouds are randomly placed (centered around the node).
+## How far around the camera they float, in metres.
 @export var spawn_radius : float = 800.0
 
-## Base height of the cloud layer.
+## Height of the clouds, in metres.
 @export var cloud_height : float = 250.0
 
-## Maximum random vertical offset for each cloud.
+## How much higher or lower some of them are, in metres.
 @export var height_variance : float = 40.0
 
-## Minimum scale of a cloud billboard.
+## Size of the smallest cloud, in metres.
 @export var min_scale : float = 80.0
 
-## Maximum scale of a cloud billboard.
+## Size of the largest cloud, in metres.
 @export var max_scale : float = 200.0
 
-## Target coverage value (0-1) that the clouds smoothly move toward.
-@export var target_coverage : float = 0.0
-
-## Speed at which the cloud coverage transitions. Higher = faster.
+## How fast they appear and disappear. Higher = faster.
 @export var coverage_speed : float = 0.5
 
 # ── Wind Settings ────────────────────────────────────────────────────────────────
 @export_category("Cumulus Wind")
 
-## Base wind speed that drives cloud drift and shader animation.
+## How fast the wind carries them.
 @export var wind_speed : float = 0.15
 
-## Compass direction of the wind in degrees (0 = east, 90 = north, etc.).
+## Which way the wind blows, in degrees.
 @export var wind_angle_degrees : float = 45.0
 
-## Amount of turbulent internal churn in the cloud shapes.
+## How much their shape churns.
 @export var turbulence : float = 0.4
 
 # ── Internal state ───────────────────────────────────────────────────────────────
@@ -45,6 +42,7 @@ var _cloud_base_positions : Array[Vector3] = []
 var _cloud_seeds : Array[float] = []           # store seeds to avoid shader read-back
 var _camera : Camera3D
 var _coverage : float = 0.0
+var target_coverage : float = 0.0
 var _sun_dir : Vector3 = Vector3(0, 1, 0)
 var _sun_energy : float = 1.0
 var _wind_time : float = 0.0
@@ -54,7 +52,6 @@ var _wind_dir : Vector2 = Vector2.ONE.normalized()
 var _last_sun_dir    : Vector3 = Vector3(0, 0, 0)
 var _last_sun_energy : float   = -1.0
 var _last_coverage   : float   = -1.0
-var _appearance_dirty : bool = true   # for wind_speed / turbulence (inspector changes)
 
 const CLOUD_SHADER = preload("Shaders/cumulus_shader.gdshader")
 
@@ -63,7 +60,6 @@ func _ready() -> void:
 	_camera = get_viewport().get_camera_3d()
 	_coverage = target_coverage
 
-	_wind_dir = Vector2(cos(deg_to_rad(wind_angle_degrees)), sin(deg_to_rad(wind_angle_degrees))).normalized()
 	_generate_clouds()
 	_update_materials()
 
@@ -118,6 +114,7 @@ func _process(delta: float) -> void:
 	for cloud in _clouds:
 		cloud.visible = visible
 
+	_wind_dir = Vector2(cos(deg_to_rad(wind_angle_degrees)), sin(deg_to_rad(wind_angle_degrees))).normalized()
 	_wind_time += delta
 	_move_clouds()
 
@@ -151,17 +148,12 @@ func _update_materials() -> void:
 
 		mat.set_shader_parameter("wind_time",    _wind_time)
 
-		if _appearance_dirty:
-			mat.set_shader_parameter("wind_speed", wind_speed)
-			mat.set_shader_parameter("wind_dir",   _wind_dir)
-			mat.set_shader_parameter("turbulence",  turbulence)
+		mat.set_shader_parameter("wind_speed", wind_speed)
+		mat.set_shader_parameter("wind_dir",   _wind_dir)
+		mat.set_shader_parameter("turbulence",  turbulence)
 
 	if coverage_changed:
 		_last_coverage = _coverage
-	_appearance_dirty = false
-
-func _validate_property(_property: Dictionary) -> void:
-	_appearance_dirty = true
 
 ## Used by DynamicWeather when the weather has to be there right away.
 func settle() -> void:

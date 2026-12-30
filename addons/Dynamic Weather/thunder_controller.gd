@@ -5,6 +5,7 @@ extends Node
 @export var thunder_sounds: Array[AudioStream] = []
 ## Sharp cracks, for lightning closer than Close Distance. Left empty, the ones above are used.
 @export var close_thunder_sounds: Array[AudioStream] = []
+## Lightning closer than this uses the close sounds, in metres.
 @export var close_distance: float = 1300.0
 ## The audio bus to play on, for example one with its own volume setting in your game.
 @export var bus: StringName = &"Master"
@@ -14,16 +15,23 @@ extends Node
 @export_range(0.0, 1.0) var indoor_muffle : float = 1.0
 
 # ── Timing & randomness ──────────────────────────────────────
+## Shortest time between two flashes in a storm, in seconds.
 @export var min_delay: float = 5.0
+## Longest time between two flashes in a storm, in seconds.
 @export var max_delay: float = 20.0
+## Loudness of the quietest thunder, in decibels.
 @export var volume_min_db: float = -5.0
+## Loudness of the loudest thunder, in decibels.
 @export var volume_max_db: float = 0.0
+## Lowest pitch. Every clap differs a little, so the same sound does not get boring.
 @export var pitch_min: float = 0.9
+## Highest pitch.
 @export var pitch_max: float = 1.1
 @export_category("LIGHTNING")
 
 # ── Lightning flash ──────────────────────────────────────────
-@export var lightning_light: Light3D                # drag the DirectionalLight3D here
+## The light that flashes. Set for you.
+@export var lightning_light: Light3D
 ## How bright a close strike lights up the ground.
 @export var flash_energy: float = 16.0
 ## Share of the flashes with a visible bolt. The rest stay hidden in the clouds.
@@ -31,8 +39,9 @@ extends Node
 ## Flicker like real lightning. Turn off for one soft flash, for players who are
 ## sensitive to flashing light.
 @export var flicker: bool = true
-## How far away lightning strikes, in metres.
+## The closest lightning strikes, in metres.
 @export var min_distance: float = 600.0
+## The furthest lightning strikes, in metres.
 @export var max_distance: float = 2800.0
 ## Chance that it strikes somewhere in front of the camera, so players get to see it.
 @export_range(0.0, 1.0) var in_view_chance: float = 0.7

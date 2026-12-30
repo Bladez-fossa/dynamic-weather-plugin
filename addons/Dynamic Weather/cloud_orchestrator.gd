@@ -1,20 +1,24 @@
 extends Node
 
 # ── Noise settings ────────────────────────────────────────────────────────────
-## Lower = slower, lazier weather changes. Higher = faster, more erratic.
+## How fast the weather changes. Lower = slower and calmer.
 @export var noise_speed: float = 0.015
 ## 0 = different weather in every game. Any other number gives the same weather each time,
 ## for example so that all players in a multiplayer game see the same.
 @export var noise_seed: int = 0
-## How low precipitation can go (0.0 = allows full clear sky)
+## The best weather that can happen: 0 = a clear sky, 0.5 = always at least grey.
 @export var min_precipitation: float = 0.0
 ## Share of the time with a sunny, almost cloudless sky: 0.25 = about a quarter.
 ## Only works fully when Min Precipitation is 0. Storms stay as common as before.
-@export_range(0.0, 0.8) var clear_sky_chance: float = 0.25
+@export_range(0.0, 0.8) var clear_sky_chance: float = 0.25:
+	set(value):
+		clear_sky_chance = value
+		if is_node_ready():      # changed while playing
+			_clear_below = _find_clear_threshold(_season.clear_sky_chance if _season else value)
 ## How often grey days have stratocumulus: lumpy rolls with gaps between them,
 ## instead of a flat grey sky. Needs the volumetric clouds. Seasons have their own value.
 @export_range(0.0, 1.0) var stratocumulus_chance: float = 0.35
-## How high precipitation can go (1.0 = allows full storm)
+## The worst weather that can happen: 0.45 = clouds only, 0.6 = steady rain, 1 = storms.
 @export var max_precipitation: float = 1.0
 
 # ── Temperature ───────────────────────────────────────────────────────────────
@@ -40,9 +44,9 @@ extends Node
 @export_range(0.0, 1.0) var storm_cloud_chance: float = 0.4
 
 # ── Throttle ──────────────────────────────────────────────────────────────────
-## Only push to DynamicWeather when precipitation shifts by at least this much
+## The weather only changes when it would be at least this different, from 0 to 1. Lower = more small changes.
 @export var update_threshold: float = 0.02
-## Minimum time (seconds) between two weather pushes – prevents rapid jitter
+## Shortest time between two changes, in seconds.
 @export var min_push_interval: float = 0.5
 
 ## How visible the storm cloud is, 0 to 1.

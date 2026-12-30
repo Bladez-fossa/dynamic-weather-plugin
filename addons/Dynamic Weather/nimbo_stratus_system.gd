@@ -2,20 +2,30 @@ extends DynamicWeatherCloudBase
 
 # ── Nimbostratus Behaviour ──────────────────────────────────────────────────────
 @export_category("Nimbostratus Behaviour")
+## How fast these clouds appear and disappear. Higher = faster.
 @export var coverage_speed : float = 1.4
+## How fast they darken when the weather gets worse. Higher = faster.
 @export var precip_speed : float = 0.015
+## How fast the light in the scene follows the weather. Higher = faster.
 @export var light_speed : float = 0.08
+## Soft light from all around under an open sky.
 @export var ambient_base_energy : float = 0.3
+## Soft light from all around under thick clouds, before Light Multiplier takes some away.
 @export var ambient_dim_min : float = 0.05
-@export var sun_dim_min : float = 0.0
+## How much rain cloud it takes before the sunlight on the ground starts to fade, from 0 to 1.
 @export var coverage_dim_threshold : float = 0.3
 
 # ── Nimbostratus Appearance ────────────────────────────────────────────────────
 @export_category("Nimbostratus Appearance")
+## How dark the clouds get in bad weather. Higher = darker.
 @export var storm_darkness : float = 0.65
+## How ragged the underside is. Higher = more ragged.
 @export var bottom_erosion : float = 0.22
+## How soft the edges are. Higher = softer.
 @export var edge_softness  : float = 0.30
+## How gradually they fill the sky. Higher = more gradual.
 @export var coverage_fade_range : float = 0.65
+## Brightness of the sunlight on them.
 @export var light_brightness : float = 0.10
 
 # ── Internal state ────────────────────────────────────────────────────────────
@@ -29,7 +39,6 @@ var target_light_multiplier : float = 1.0
 
 var _shells : Array[MeshInstance3D] = []
 var _camera : Camera3D
-var _appearance_dirty : bool = true  # push appearance uniforms once then only on change
 
 const SHELL_COUNT   = 4
 const PLANE_SIZE    = 3000.0
@@ -136,23 +145,16 @@ func _update_shell_materials(sun_dir: Vector3) -> void:
 		mat.set_shader_parameter("precipitation",    _precipitation)
 		mat.set_shader_parameter("light_multiplier", _light_multiplier)
 
-		# Fix 1: appearance uniforms only pushed when something changed
-		if _appearance_dirty:
-			mat.set_shader_parameter("storm_darkness",      storm_darkness)
-			mat.set_shader_parameter("bottom_erosion",      bottom_erosion)
-			mat.set_shader_parameter("edge_softness",       edge_softness)
-			mat.set_shader_parameter("coverage_fade_range", coverage_fade_range)
-			mat.set_shader_parameter("light_brightness",    light_brightness)
+		mat.set_shader_parameter("storm_darkness",      storm_darkness)
+		mat.set_shader_parameter("bottom_erosion",      bottom_erosion)
+		mat.set_shader_parameter("edge_softness",       edge_softness)
+		mat.set_shader_parameter("coverage_fade_range", coverage_fade_range)
+		mat.set_shader_parameter("light_brightness",    light_brightness)
 
-	_appearance_dirty = false
 
 func _set_shells_visible(state: bool) -> void:
 	for shell in _shells:
 		shell.visible = state
-
-# ── Godot calls this when any @export value changes in the Inspector ──────────
-func _validate_property(_property: Dictionary) -> void:
-	_appearance_dirty = true
 
 # ── Public API ────────────────────────────────────────────────────────────────
 func set_weather(coverage: float, precip: float) -> void:

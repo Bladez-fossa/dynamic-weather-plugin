@@ -1,7 +1,9 @@
 extends DynamicWeatherCloudBase
 
+## Colour of the mist in rain and snow by day.
 @export var day_fog_color: Color = Color(0.78, 0.80, 0.84, 1.0)
-@export var night_fog_color: Color = Color(0.10, 0.12, 0.18, 1.0)  # dark blue-grey
+## The same at night.
+@export var night_fog_color: Color = Color(0.10, 0.12, 0.18, 1.0)
 
 var _mesh_instance: MeshInstance3D = null
 var _current_alpha: float = 0.0

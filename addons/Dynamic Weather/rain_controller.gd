@@ -2,9 +2,12 @@ extends Node
 ## The sound of rain. Thunder is separate: see the ThunderController.
 
 # ── Audio resources ──────────────────────────────────────────
-@export var light_rain_sound: AudioStream   # gentle rain
-@export var heavy_rain_sound: AudioStream   # storm rain
-@export var crossfade_speed: float = 2.0    # how fast to blend between light/heavy
+## The sound of drizzle and light rain.
+@export var light_rain_sound: AudioStream
+## The sound of heavy rain.
+@export var heavy_rain_sound: AudioStream
+## How fast one fades into the other. Higher = faster.
+@export var crossfade_speed: float = 2.0
 
 ## Overall loudness of the rain.
 @export_range(-40.0, 12.0) var volume_db: float = 0.0

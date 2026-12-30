@@ -3,7 +3,9 @@ extends CanvasLayer
 ## Press F1 to open it. It only exists when you run from the editor or a debug
 ## build, never in an exported release. Delete this node if you don't want it.
 
+## Turn the panel off without deleting this node.
 @export var enabled : bool = true
+## The key that opens and closes it.
 @export var toggle_key : Key = KEY_F1
 ## Print the frame rate and the weather every 5 seconds, to find out what makes it slow.
 @export var write_log : bool = false
