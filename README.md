@@ -3,7 +3,13 @@
 A lightweight, precipitation‑driven dynamic weather system that adds realistic clouds,
 rain, snow, thunder, lightning, and fog to your 3D Godot projects.
 
-![Screenshot](screenshots/preview.png)
+![A day of weather: clouds, sunset, a moon halo, a red dawn and a storm](screenshots/weather.gif)
+
+| | |
+|---|---|
+| ![Sunset](screenshots/sunset.jpg) | ![A storm cloud on the horizon](screenshots/storm_cloud.jpg) |
+| ![Lightning](screenshots/lightning.jpg) | ![The moon with a halo](screenshots/night.jpg) |
+| ![Snow that stays outside](screenshots/snow.jpg) | ![A red dawn in the rain](screenshots/dawn.jpg) |
 
 ## Features
 
@@ -30,6 +36,8 @@ rain, snow, thunder, lightning, and fog to your 3D Godot projects.
 > **Note:** This plugin is written entirely in GDScript, so the standard version of Godot is all you need.
 
 **Want to look around first?** Open `Demo/weather_demo.tscn` and press **F6**. It has a floor, a hut and a player to walk around with. Press **F1** there to try every kind of weather. The same menu sets your walking speed.
+
+![The weather menu](screenshots/weather_menu.jpg)
 
 ## Working with your own scene
 
