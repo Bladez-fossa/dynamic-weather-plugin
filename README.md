@@ -46,6 +46,29 @@ rain, snow, thunder, lightning, and fog to your 3D Godot projects.
 - **WorldEnvironment:** you don't need one. If your scene or camera has one, it shows the weather sky while you play and keeps its other settings, such as glow. Turn off `Use Scene Environment` on the weather's **WorldEnvironment** if you don't want that.
 - **Roofs:** rain and snow stay outside, as long as the roof has a collider. `Roof Mask` on the **SnowAccumulator** sets which layers count. `Stop At Roofs` on **Rain** and **Snow** turns it off.
 
+## Q&A
+
+**I only want day and night, without the weather. How?**
+
+Keep the whole weather system and tell it to stay clear. Put this in a script on the parent of **WeatherSystem**:
+
+```gdscript
+func _ready() -> void:
+	$WeatherSystem.set_weather("clear", true)
+```
+
+Without code: turn on **Editable Children** (right-click **WeatherSystem**), turn `enabled` off on the **SeasonManager**, and set `max_precipitation` on the **CloudOrchestrator** to 0. Both ways leave a few thin streaks high up, but there is no rain or snow.
+
+Set the clock on the **Sun**: `time_of_day` is when the game starts (0.25 is sunrise, 0.5 is noon) and `day_length` is how many seconds a whole day and night take. Don't delete the **CloudOrchestrator** for this. It is the part that keeps the sky clear: without it, the weather turns into a storm and stays that way.
+
+**My clouds look simpler than in the pictures. Why?**
+
+The big, soft clouds need the **Forward+** renderer. You can see and change the renderer at the top right of the editor. Mobile and Compatibility get simpler clouds.
+
+**It rains inside my house. What's wrong?**
+
+The roof probably has no collider, so the weather can't see it. Give it a `StaticBody3D` with a `CollisionShape3D`, or turn on `Use Collision` if it is a CSG shape. Its collision layer must be in `roof_mask` on the **SnowAccumulator**, which is layer 1 unless you change it. The muffled sound indoors needs colliders too, also on the walls.
+
 ##  Cloud Types
 
 | Cloud | Description |
